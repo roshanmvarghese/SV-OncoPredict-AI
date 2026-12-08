@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SV OncoPredict AI — Cancer Risk Prediction, Prevention & Treatment Intelligence</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v20M4.93 4.93l14.14 14.14M2 12h20M19.07 4.93 4.93 19.07" opacity="0.28"/>
+            <circle cx="12" cy="12" r="5"/>
+            <path d="M12 7v5l3 2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">SV OncoPredict AI</div>
+          <div class="brand-sub">Multi-Model Oncology Risk &amp; Care Intelligence</div>
+        </div>
+      </div>
+
+      <nav class="nav-pills" role="tablist" aria-label="Main sections">
+        <button class="nav-pill active" data-view="predictor" role="tab" aria-selected="true">AI Risk Predictor</button>
+        <button class="nav-pill" data-view="cancers" role="tab" aria-selected="false">Cancer Types &amp; How They Come</button>
+        <button class="nav-pill" data-view="prevention" role="tab" aria-selected="false">Prevention &amp; Simulator</button>
+        <button class="nav-pill" data-view="treatments" role="tab" aria-selected="false">Treatment Suggestions</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="status-badge" id="engineStatusBadge">
+          <span class="status-dot"></span>
+          <span id="engineStatusText">Assessment Ready</span>
+        </span>
+        <button class="btn btn-primary btn-sm" id="exportReportBtn" title="Download detailed multi-page PDF clinical report">Export PDF Report</button>
+        <button class="btn btn-sm" id="printReportBtn" title="Print only the currently open module">Print Module</button>
+        <button class="btn btn-sm" id="themeToggleBtn" aria-label="Toggle dark mode">Dark Mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="disclaimer-banner">
+      <div>
+        <strong>Clinical Decision-Support &amp; Educational System:</strong> Risk indices combine epidemiological hazard ratios, carcinogen synergy rules, and symptom triage. This tool does <strong>not</strong> diagnose cancer—always consult a qualified physician or oncologist for screening and medical decisions.
+      </div>
+    </div>
+
+    <!-- VIEW 1: AI RISK PREDICTOR -->
+    <section id="view-predictor" class="view-section active">
+      <div class="hero-card">
+        <div>
+          <h1>Multi-Factor Cancer Risk Prediction &amp; Triage</h1>
+          <p>Assess 10+ major cancer pathways using lifestyle, environmental carcinogens, viral status, family genetics, optional lab biomarkers, and red-flag symptoms with Explainable AI (XAI) attribution.</p>
+        </div>
+        <div class="preset-group">
+          <span class="preset-label">Quick Clinical Profiles:</span>
+          <button class="btn btn-sm" data-preset="low">Healthy Baseline</button>
+          <button class="btn btn-sm" data-preset="smoker_radon">Smoker + Radon Synergy</button>
+          <button class="btn btn-sm" data-preset="brca">Hereditary BRCA Profile</button>
+          <button class="btn btn-sm" data-preset="triage">Active Red-Flag Triage</button>
+        </div>
+      </div>
+
+      <div class="predictor-grid">
+        <!-- Intake Form Card -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Patient Clinical &amp; Exposure Intake</h2>
+              <p class="card-subtitle">Complete all relevant tabs — predictions update automatically</p>
+            </div>
+            <button class="btn btn-sm" id="resetFormBtn">Reset</button>
+          </div>
+
+          <div class="form-tabs" role="tablist">
+            <button class="form-tab active" data-pane="pane-demo">1. Biometrics</button>
+            <button class="form-tab" data-pane="pane-lifestyle">2. Lifestyle &amp; Env</button>
+            <button class="form-tab" data-pane="pane-infections">3. Infections &amp; Vax</button>
+            <button class="form-tab" data-pane="pane-genetics">4. Family &amp; Genes</button>
+            <button class="form-tab" data-pane="pane-clinical">5. Symptoms &amp; Labs</button>
+          </div>
+
+          <form id="riskForm" novalidate>
+            <!-- Pane 1: Biometrics -->
+            <div id="pane-demo" class="form-pane active">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="age">Age <span class="value-chip" id="ageChip">44 yrs</span></label>
+                  <input type="range" id="age" min="18" max="90" value="44" />
+                </div>
+                <div class="field">
+                  <label for="sex">Biological Sex</label>
+                  <select id="sex">
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="height_cm">Height (cm)</label>
+                  <input type="number" id="height_cm" min="120" max="225" value="168" />
+                </div>
+                <div class="field">
+                  <label for="weight_kg">Weight (kg) <span class="value-chip" id="bmiLiveChip">BMI 24.1</span></label>
+                  <input type="number" id="weight_kg" min="35" max="220" value="68" />
+                </div>
+                <div class="field full">
+                  <label>Up-to-Date Preventive Screenings Already Completed</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="screenings" value="mammogram" /> Mammogram / Breast MRI</label>
+                    <label class="check-pill"><input type="checkbox" name="screenings" value="colonoscopy" /> Colonoscopy / FIT Stool Test</label>
+                    <label class="check-pill"><input type="checkbox" name="screenings" value="hpv_pap" /> Pap Smear / HPV Test</label>
+                    <label class="check-pill"><input type="checkbox" name="screenings" value="ldct" /> Low-Dose Chest CT</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pane 2: Lifestyle & Environment -->
+            <div id="pane-lifestyle" class="form-pane">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="smoking_status">Tobacco / Smoke Status</label>
+                  <select id="smoking_status">
+                    <option value="never">Never Smoked</option>
+                    <option value="secondhand">Non-smoker (Secondhand Smoke)</option>
+                    <option value="former">Former Smoker</option>
+                    <option value="current">Current Smoker</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pack_years">Smoking Pack-Years <span class="value-chip" id="packYearsChip">0</span></label>
+                  <input type="range" id="pack_years" min="0" max="80" value="0" />
+                </div>
+                <div class="field">
+                  <label for="alcohol_units_week">Alcohol (Units / Week) <span class="value-chip" id="alcoholChip">2</span></label>
+                  <input type="range" id="alcohol_units_week" min="0" max="40" value="2" />
+                </div>
+                <div class="field">
+                  <label for="exercise_minutes_week">Moderate Exercise (Min / Week) <span class="value-chip" id="exerciseChip">120</span></label>
+                  <input type="range" id="exercise_minutes_week" min="0" max="420" step="15" value="120" />
+                </div>
+                <div class="field">
+                  <label for="diet_quality">Overall Dietary Pattern</label>
+                  <select id="diet_quality">
+                    <option value="high_fiber">High-Fiber Plant-Forward (Mediterranean)</option>
+                    <option value="moderate" selected>Balanced / Moderate</option>
+                    <option value="poor">Low-Fiber / High Salt / Ultra-Processed</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="processed_meat_freq">Red &amp; Processed Meat Intake</label>
+                  <select id="processed_meat_freq">
+                    <option value="rare">Rare / Plant-based</option>
+                    <option value="occasional" selected>1–3 times / week</option>
+                    <option value="daily">Daily / Most days</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sun_exposure">Cumulative UV / Sun Exposure</label>
+                  <select id="sun_exposure">
+                    <option value="low">Low (Regular SPF &amp; shade)</option>
+                    <option value="moderate" selected>Moderate</option>
+                    <option value="high">High (Outdoor work / tanning beds)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sunburns_history">Blistering Sunburns (Lifetime) <span class="value-chip" id="sunburnChip">1</span></label>
+                  <input type="range" id="sunburns_history" min="0" max="15" value="1" />
+                </div>
+                <div class="field full">
+                  <label class="check-pill"><input type="checkbox" id="fair_skin" /> Fair / UV-sensitive skin, freckles, or &gt;50 moles</label>
+                </div>
+                <div class="field full">
+                  <label>Occupational &amp; Environmental Carcinogen Exposures</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="occupational" value="asbestos" /> Asbestos fibers</label>
+                    <label class="check-pill"><input type="checkbox" name="occupational" value="radon" /> High indoor Radon gas</label>
+                    <label class="check-pill"><input type="checkbox" name="occupational" value="benzene" /> Benzene / Solvents</label>
+                    <label class="check-pill"><input type="checkbox" name="occupational" value="radiation" /> Prior therapeutic radiation</label>
+                    <label class="check-pill"><input type="checkbox" name="occupational" value="air_pollution" /> Heavy PM2.5 / Diesel exhaust</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pane 3: Infections & Vaccines -->
+            <div id="pane-infections" class="form-pane">
+              <div class="form-grid">
+                <div class="field full">
+                  <label>Known Oncogenic Infections</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="infections" value="hpv" /> High-Risk HPV (16/18)</label>
+                    <label class="check-pill"><input type="checkbox" name="infections" value="hbv_hcv" /> Chronic Hepatitis B or C</label>
+                    <label class="check-pill"><input type="checkbox" name="infections" value="h_pylori" /> Chronic H. pylori gastritis</label>
+                  </div>
+                </div>
+                <div class="field full">
+                  <label>Cancer-Preventing Immunizations Completed</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="vaccinations" value="hpv_vaccine" /> HPV Vaccine (Gardasil 9)</label>
+                    <label class="check-pill"><input type="checkbox" name="vaccinations" value="hbv_vaccine" /> Hepatitis B Vaccine</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pane 4: Family History & Genetics -->
+            <div id="pane-genetics" class="form-pane">
+              <div class="form-grid">
+                <div class="field full">
+                  <label>First-Degree Family History (Parent, Sibling, Child)</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="family_history" value="breast" /> Breast / Ovarian Cancer</label>
+                    <label class="check-pill"><input type="checkbox" name="family_history" value="colorectal" /> Colorectal Cancer</label>
+                    <label class="check-pill"><input type="checkbox" name="family_history" value="lung" /> Lung Cancer</label>
+                    <label class="check-pill"><input type="checkbox" name="family_history" value="prostate" /> Prostate Cancer</label>
+                    <label class="check-pill"><input type="checkbox" name="family_history" value="melanoma" /> Melanoma</label>
+                    <label class="check-pill"><input type="checkbox" name="family_history" value="pancreatic" /> Pancreatic Cancer</label>
+                  </div>
+                </div>
+                <div class="field full">
+                  <label>Confirmed Hereditary Cancer Syndromes / Germline Mutations</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="genetic_mutations" value="brca" /> BRCA1 / BRCA2</label>
+                    <label class="check-pill"><input type="checkbox" name="genetic_mutations" value="lynch" /> Lynch Syndrome (MLH1/MSH2)</label>
+                    <label class="check-pill"><input type="checkbox" name="genetic_mutations" value="tp53" /> Li-Fraumeni (TP53)</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pane 5: Symptoms & Biomarkers -->
+            <div id="pane-clinical" class="form-pane">
+              <div class="form-grid">
+                <div class="field full">
+                  <label>Active Warning Symptoms (Bayesian Red-Flag Triage)</label>
+                  <div class="check-grid">
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="hemoptysis" /> Coughing blood / &gt;3 wk cough</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="breast_lump" /> New breast lump / skin dimpling</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="rectal_bleeding" /> Rectal bleeding / bowel change</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="mole_change" /> Changing / bleeding ABCDE mole</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="weight_loss" /> Unexplained &gt;5% weight loss</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="jaundice" /> Painless jaundice / pale stools</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="abnormal_bleeding" /> Abnormal vaginal bleeding</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="oral_ulcer" /> Oral ulcer &gt;3 wks / neck lump</label>
+                    <label class="check-pill"><input type="checkbox" name="symptoms" value="dysphagia" /> Swallowing difficulty / early fullness</label>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="bio_psa">PSA (ng/mL, optional)</label>
+                  <input type="number" step="0.1" id="bio_psa" placeholder="e.g. 1.2" />
+                </div>
+                <div class="field">
+                  <label for="bio_cea">CEA (ng/mL, optional)</label>
+                  <input type="number" step="0.1" id="bio_cea" placeholder="e.g. 2.0" />
+                </div>
+                <div class="field">
+                  <label for="bio_afp">AFP (ng/mL, optional)</label>
+                  <input type="number" step="0.1" id="bio_afp" placeholder="e.g. 4.5" />
+                </div>
+                <div class="field">
+                  <label for="bio_crp">hs-CRP (mg/L, optional)</label>
+                  <input type="number" step="0.1" id="bio_crp" placeholder="e.g. 1.8" />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-footer">
+              <div style="display:flex; gap:0.5rem;">
+                <button type="button" class="btn btn-sm" id="prevPaneBtn">← Previous</button>
+                <button type="button" class="btn btn-sm" id="nextPaneBtn">Next Step →</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <span class="predict-feedback" id="predictFeedback" aria-live="polite">Updated</span>
+                <button type="submit" class="btn btn-primary" id="runPredictBtn">Run Ensemble Prediction</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Results Stack -->
+        <div class="results-stack">
+          <!-- Overall Score Gauge Card -->
+          <div class="card" id="gaugeResultsCard">
+            <div class="card-header" style="margin-bottom:0.6rem;">
+              <div>
+                <h3 class="card-title">Prediction Results &amp; Clinical Triage</h3>
+                <p class="card-subtitle" id="lastPredictedTime">Live Ensemble Assessment</p>
+              </div>
+              <div class="module-actions">
+                <button type="button" class="btn btn-sm" data-print-module="predictor">Print Risk Module</button>
+              </div>
+            </div>
+            <div class="gauge-hero">
+              <div class="gauge-wrap">
+                <svg viewBox="0 0 200 130" width="190" height="145" aria-label="Overall Cancer Risk Gauge">
+                  <defs>
+                    <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#10b981" />
+                      <stop offset="45%" stop-color="#f59e0b" />
+                      <stop offset="75%" stop-color="#f97316" />
+                      <stop offset="100%" stop-color="#ef4444" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M 20 110 A 80 80 0 0 1 180 110" fill="none" stroke="var(--bg-subtle)" stroke-width="18" stroke-linecap="round" />
+                  <path id="gaugeArc" d="M 20 110 A 80 80 0 0 1 180 110" fill="none" stroke="url(#gaugeGrad)" stroke-width="18" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="200" />
+                </svg>
+                <div class="gauge-center">
+                  <div class="gauge-score" id="overallScoreVal">--</div>
+                  <div class="gauge-label">Risk Index / 100</div>
+                </div>
+              </div>
+
+              <div>
+                <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+                  <span class="tier-badge tier-Low" id="overallTierBadge">Calculating...</span>
+                  <span class="tag" id="relativeRiskTag">1.0x Baseline</span>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-box">
+                    <div class="kpi-val" id="kpiBmi">--</div>
+                    <div class="kpi-lbl">Calculated BMI</div>
+                  </div>
+                  <div class="kpi-box">
+                    <div class="kpi-val" id="kpiTopCancer">--</div>
+                    <div class="kpi-lbl">Highest Focus</div>
+                  </div>
+                  <div class="kpi-box">
+                    <div class="kpi-val" id="kpiFlags">0</div>
+                    <div class="kpi-lbl">Triage Flags</div>
+                  </div>
+                </div>
+                <div class="triage-box" id="triageBox">
+                  <strong id="triageLevel">Routine Prevention</strong>
+                  <div id="triageSummary" style="margin-top:0.2rem; color:var(--text-muted);"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interaction Alerts (if any) -->
+          <div class="card" id="interactionsCard" style="display:none;">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Non-Linear Carcinogen Synergy Alerts</h3>
+                <p class="card-subtitle">Multiplicative risk interactions detected by decision-tree layer</p>
+              </div>
+            </div>
+            <div id="interactionsList"></div>
+          </div>
+
+          <!-- Cancer-Specific Breakdown -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Cancer-Type Specific Risk Profile</h3>
+                <p class="card-subtitle">Click any cancer to explore how it develops or view treatment pathways</p>
+              </div>
+            </div>
+            <div id="cancerBreakdownList"></div>
+          </div>
+
+          <!-- XAI Feature Attribution -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Explainable AI (XAI) Risk Drivers &amp; Offsets</h3>
+                <p class="card-subtitle">Exact contribution of each factor to your overall risk score</p>
+              </div>
+            </div>
+            <div id="xaiList"></div>
+          </div>
+
+          <!-- Screening & Action Plan -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Personalized Screening &amp; Prevention Plan</h3>
+                <p class="card-subtitle">Tailored to age, sex, exposure, genetics, and modifiable risks</p>
+              </div>
+            </div>
+            <div id="screeningChecklist"></div>
+            <div id="preventionRecs" style="margin-top:0.9rem;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: CANCER TYPES & HOW THEY COMMONLY COME -->
+    <section id="view-cancers" class="view-section">
+      <div class="hero-card">
+        <div>
+          <h1>Types of Cancer &amp; How They Commonly Develop</h1>
+          <p>Explore 12 major cancers: cellular origins, step-by-step pathogenesis (how normal cells become malignant), common causes, warning signs, and biomarker targets.</p>
+        </div>
+        <div class="module-actions">
+          <button type="button" class="btn btn-sm" data-print-module="cancers">Print Selected Cancer Guide</button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <input type="text" id="cancerSearchInput" class="search-input" placeholder="Search cancers, causes (e.g., HPV, smoking, BRCA, H. pylori, sun, asbestos)..." />
+        <select id="cancerCategoryFilter" class="btn">
+          <option value="all">All Categories</option>
+          <option value="Carcinoma">Carcinomas</option>
+          <option value="Hematologic">Blood &amp; Lymphatic (Leukemia/Lymphoma)</option>
+          <option value="Melanoma / Carcinoma">Skin / Melanoma</option>
+        </select>
+      </div>
+
+      <div class="explorer-layout">
+        <div class="cancer-list" id="cancerExplorerList"></div>
+        <div class="card" id="cancerDetailCard"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: PREVENTION WAYS & SIMULATOR -->
+    <section id="view-prevention" class="view-section">
+      <div class="hero-card">
+        <div>
+          <h1>Evidence-Based Cancer Prevention &amp; "What-If" Simulator</h1>
+          <p>Up to 40–50% of cancers are preventable through tobacco cessation, metabolic health, vaccines, UV protection, and timely screening that removes precancerous lesions.</p>
+        </div>
+        <div class="module-actions">
+          <button type="button" class="btn btn-sm" data-print-module="prevention">Print Prevention Plan</button>
+        </div>
+      </div>
+
+      <!-- Counterfactual Simulator -->
+      <div class="card sim-banner">
+        <div>
+          <h2 class="card-title">Interactive "What-If" Prevention Simulator</h2>
+          <p class="card-subtitle" style="margin-bottom:0.85rem;">Toggle protective lifestyle changes onto your current intake profile to quantify how much risk drops:</p>
+          <div class="check-grid" id="simTogglesGrid">
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="quit_smoking" /> Quit / Eliminate Tobacco</label>
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="zero_alcohol" /> Eliminate Alcohol</label>
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="healthy_bmi" /> Optimize BMI (&lt;25)</label>
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="regular_exercise" /> 180+ Min/Wk Exercise</label>
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="high_fiber_diet" /> High-Fiber / Cut Processed Meat</label>
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="vaccinations" /> Complete HPV &amp; Hep B Vaccines</label>
+            <label class="check-pill"><input type="checkbox" class="sim-toggle" value="uv_protection" /> Strict Daily SPF &amp; UV Care</label>
+          </div>
+        </div>
+        <div class="sim-compare">
+          <div style="text-align:center;">
+            <div style="font-size:0.75rem; color:var(--text-soft); font-weight:700;">CURRENT</div>
+            <div style="font-size:2rem; font-weight:800;" id="simBaseScore">--</div>
+            <span class="tag" id="simBaseTier">--</span>
+          </div>
+          <div style="font-size:1.5rem; font-weight:800; color:var(--primary);">→</div>
+          <div style="text-align:center;">
+            <div style="font-size:0.75rem; color:var(--text-soft); font-weight:700;">SIMULATED</div>
+            <div style="font-size:2rem; font-weight:800; color:var(--success);" id="simNewScore">--</div>
+            <span class="tag" id="simDeltaBadge">-0.0 pts</span>
+          </div>
+        </div>
+      </div>
+
+      <h2 style="margin:0 0 0.85rem; font-size:1.15rem;">5 Pillars of Primary Cancer Prevention</h2>
+      <div class="pillars-grid" id="preventionPillarsGrid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Secondary Prevention: Routine Cancer Screening Matrix</h2>
+            <p class="card-subtitle">Detecting precancerous polyps, CIN, or Stage I tumors dramatically improves cure rates</p>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Cancer Type</th>
+                <th>Eligible Population</th>
+                <th>Recommended Screening Test</th>
+                <th>Clinical Notes</th>
+              </tr>
+            </thead>
+            <tbody id="screeningMatrixBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: TREATMENT SUGGESTIONS & PRECISION ONCOLOGY -->
+    <section id="view-treatments" class="view-section">
+      <div class="hero-card">
+        <div>
+          <h1>Treatment Suggestions &amp; Precision Oncology Pathways</h1>
+          <p>Modern oncology tailors treatment by cancer type, anatomical stage, and molecular biomarkers (NGS, PD-L1, HER2, BRCA, EGFR). Select a cancer and stage below to inspect care pathways.</p>
+        </div>
+        <div class="module-actions">
+          <button type="button" class="btn btn-sm" data-print-module="treatments">Print Treatment Guide</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">Stage-Stratified Treatment Pathway Explorer</h2>
+            <p class="card-subtitle">Choose a cancer type and clinical stage to review standard-of-care modalities</p>
+          </div>
+          <select id="treatmentCancerSelect" class="btn" style="min-width:260px;"></select>
+        </div>
+
+        <div class="stage-tabs" role="tablist">
+          <button class="stage-tab active" data-stage="localized">Localized (Stage 0 / I / Early II)</button>
+          <button class="stage-tab" data-stage="locally_advanced">Locally Advanced (Stage II–III)</button>
+          <button class="stage-tab" data-stage="metastatic">Metastatic / Systemic (Stage IV)</button>
+        </div>
+
+        <div id="treatmentPathwayContent"></div>
+      </div>
+
+      <h2 style="margin:1.5rem 0 0.85rem; font-size:1.15rem;">Core Cancer Treatment Modalities Explained</h2>
+      <div class="modalities-grid" id="treatmentModalitiesGrid"></div>
+    </section>
+  </main>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

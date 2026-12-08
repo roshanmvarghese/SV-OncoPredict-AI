@@ -1,0 +1,879 @@
+(() => {
+  "use strict";
+
+  const STATE = {
+    knowledge: window.ONCO_DATA || {
+      cancer_types: [],
+      prevention: { primary: [], screening_schedule: [] },
+      treatment_modalities: [],
+      presets: {},
+    },
+    lastPrediction: null,
+    selectedCancerId: "lung",
+    selectedTreatmentCancerId: "lung",
+    selectedTreatmentStage: "localized",
+    activePaneIndex: 0,
+    apiConnected: false,
+  };
+
+  const PANES = [
+    "pane-demo",
+    "pane-lifestyle",
+    "pane-infections",
+    "pane-genetics",
+    "pane-clinical",
+  ];
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function escapeHtml(str) {
+    return String(str)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function tierClass(tier) {
+    if (tier === "High Priority") return "tier-High";
+    if (tier === "Elevated") return "tier-Elevated";
+    if (tier === "Moderate") return "tier-Moderate";
+    return "tier-Low";
+  }
+
+  function scoreColor(score) {
+    if (score >= 68) return "var(--danger)";
+    if (score >= 45) return "var(--elevated-orange)";
+    if (score >= 24) return "var(--warning)";
+    return "var(--success)";
+  }
+
+  /* ---------- Navigation & Theme ---------- */
+  function switchView(viewName) {
+    $$(".nav-pill").forEach((btn) => {
+      const active = btn.dataset.view === viewName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    $$(".view-section").forEach((sec) => {
+      sec.classList.toggle("active", sec.id === `view-${viewName}`);
+    });
+    if (viewName === "prevention") {
+      runSimulation();
+    }
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem("oncopredict-theme");
+    if (saved === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+      $("#themeToggleBtn").textContent = "Light Mode";
+    }
+    $("#themeToggleBtn").addEventListener("click", () => {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      if (isDark) {
+        document.documentElement.removeAttribute("data-theme");
+        localStorage.setItem("oncopredict-theme", "light");
+        $("#themeToggleBtn").textContent = "Dark Mode";
+      } else {
+        document.documentElement.setAttribute("data-theme", "dark");
+        localStorage.setItem("oncopredict-theme", "dark");
+        $("#themeToggleBtn").textContent = "Light Mode";
+      }
+    });
+  }
+
+  /* ---------- Form Reading & Presets ---------- */
+  function updateLiveChips() {
+    const age = Number($("#age").value);
+    const h = Number($("#height_cm").value) || 170;
+    const w = Number($("#weight_kg").value) || 70;
+    const bmi = w / Math.pow(Math.max(1, h / 100), 2);
+    $("#ageChip").textContent = `${age} yrs`;
+    $("#bmiLiveChip").textContent = `BMI ${bmi.toFixed(1)}`;
+    $("#packYearsChip").textContent = $("#pack_years").value;
+    $("#alcoholChip").textContent = $("#alcohol_units_week").value;
+    $("#exerciseChip").textContent = $("#exercise_minutes_week").value;
+    $("#sunburnChip").textContent = $("#sunburns_history").value;
+  }
+
+  function getCheckedValues(name) {
+    return $$(`input[name="${name}"]:checked`).map((el) => el.value);
+  }
+
+  function setCheckedValues(name, values) {
+    const set = new Set(values || []);
+    $$(`input[name="${name}"]`).forEach((el) => {
+      el.checked = set.has(el.value);
+    });
+  }
+
+  function readFormProfile() {
+    const h = Number($("#height_cm").value) || 170;
+    const w = Number($("#weight_kg").value) || 70;
+    const bmi = Number((w / Math.pow(Math.max(1, h / 100), 2)).toFixed(1));
+    return {
+      age: Number($("#age").value),
+      sex: $("#sex").value,
+      height_cm: h,
+      weight_kg: w,
+      bmi,
+      smoking_status: $("#smoking_status").value,
+      pack_years: Number($("#pack_years").value),
+      alcohol_units_week: Number($("#alcohol_units_week").value),
+      exercise_minutes_week: Number($("#exercise_minutes_week").value),
+      diet_quality: $("#diet_quality").value,
+      processed_meat_freq: $("#processed_meat_freq").value,
+      sun_exposure: $("#sun_exposure").value,
+      sunburns_history: Number($("#sunburns_history").value),
+      fair_skin: $("#fair_skin").checked,
+      occupational_hazards: getCheckedValues("occupational"),
+      infections: getCheckedValues("infections"),
+      vaccinations: getCheckedValues("vaccinations"),
+      family_history: getCheckedValues("family_history"),
+      genetic_mutations: getCheckedValues("genetic_mutations"),
+      symptoms: getCheckedValues("symptoms"),
+      up_to_date_screenings: getCheckedValues("screenings"),
+      biomarkers: {
+        psa: $("#bio_psa").value,
+        cea: $("#bio_cea").value,
+        afp: $("#bio_afp").value,
+        crp: $("#bio_crp").value,
+      },
+    };
+  }
+
+  function applyProfileToForm(p) {
+    $("#age").value = p.age ?? 44;
+    $("#sex").value = p.sex ?? "female";
+    $("#height_cm").value = p.height_cm ?? 168;
+    $("#weight_kg").value = p.weight_kg ?? 68;
+    $("#smoking_status").value = p.smoking_status ?? "never";
+    $("#pack_years").value = p.pack_years ?? 0;
+    $("#alcohol_units_week").value = p.alcohol_units_week ?? 2;
+    $("#exercise_minutes_week").value = p.exercise_minutes_week ?? 120;
+    $("#diet_quality").value = p.diet_quality ?? "moderate";
+    $("#processed_meat_freq").value = p.processed_meat_freq ?? "occasional";
+    $("#sun_exposure").value = p.sun_exposure ?? "moderate";
+    $("#sunburns_history").value = p.sunburns_history ?? 1;
+    $("#fair_skin").checked = Boolean(p.fair_skin);
+
+    setCheckedValues("occupational", p.occupational_hazards || []);
+    setCheckedValues("infections", p.infections || []);
+    setCheckedValues("vaccinations", p.vaccinations || []);
+    setCheckedValues("family_history", p.family_history || []);
+    setCheckedValues("genetic_mutations", p.genetic_mutations || []);
+    setCheckedValues("symptoms", p.symptoms || []);
+    setCheckedValues("screenings", p.up_to_date_screenings || []);
+
+    const bio = p.biomarkers || {};
+    $("#bio_psa").value = bio.psa ?? "";
+    $("#bio_cea").value = bio.cea ?? "";
+    $("#bio_afp").value = bio.afp ?? "";
+    $("#bio_crp").value = bio.crp ?? "";
+    updateLiveChips();
+  }
+
+  function setFormPane(index) {
+    STATE.activePaneIndex = Math.max(0, Math.min(PANES.length - 1, index));
+    const targetId = PANES[STATE.activePaneIndex];
+    $$(".form-tab").forEach((t, i) => t.classList.toggle("active", i === STATE.activePaneIndex));
+    $$(".form-pane").forEach((p) => p.classList.toggle("active", p.id === targetId));
+  }
+
+  /* ---------- Client-Side Fallback Prediction (if backend unavailable) ---------- */
+  function clientFallbackPredict(p) {
+    let score = 12 + Math.max(0, (p.age - 30) * 0.4);
+    if (p.smoking_status === "current") score += 16 + p.pack_years * 0.4;
+    if (p.smoking_status === "former") score += 6 + p.pack_years * 0.2;
+    if (p.bmi >= 30) score += 8;
+    if (p.alcohol_units_week >= 14) score += 7;
+    if (p.exercise_minutes_week >= 150) score -= 5;
+    if ((p.genetic_mutations || []).length) score += 15;
+    if ((p.symptoms || []).length) score += p.symptoms.length * 10;
+    score = Math.max(5, Math.min(95, Number(score.toFixed(1))));
+    return {
+      overall_risk_index: score,
+      risk_tier: score >= 68 ? "High Priority" : score >= 45 ? "Elevated" : score >= 24 ? "Moderate" : "Low",
+      relative_risk_multiplier: Number((0.6 + score / 35).toFixed(2)),
+      triage_level: (p.symptoms || []).length ? "Prompt Diagnostic Evaluation Recommended" : "Routine Prevention",
+      triage_summary: "Computed via local fallback scorer. Start server.py for full multi-layer ensemble.",
+      triage_flags: p.symptoms || [],
+      bmi: p.bmi,
+      cancer_breakdown: (STATE.knowledge.cancer_types || []).slice(0, 6).map((c) => ({
+        id: c.id,
+        name: c.name,
+        score: Math.min(90, Math.round(score * 0.75)),
+        tier: score >= 50 ? "Elevated" : "Low",
+        drivers: ["Baseline risk estimate"],
+        screening: c.screening,
+      })),
+      feature_attributions: [],
+      interaction_alerts: [],
+      prevention_recommendations: [],
+      screening_checklist: [],
+    };
+  }
+
+  /* ---------- API Calls & Rendering ---------- */
+  let predictTimer = null;
+  let feedbackTimer = null;
+
+  function schedulePredict(immediate = false, userTriggered = false) {
+    clearTimeout(predictTimer);
+    if (immediate) {
+      return runPrediction(userTriggered);
+    }
+    predictTimer = setTimeout(() => runPrediction(false), 160);
+    return Promise.resolve();
+  }
+
+  function showPredictFeedback(message = "Prediction Updated") {
+    const fb = $("#predictFeedback");
+    if (fb) {
+      fb.textContent = message;
+      fb.classList.add("visible");
+      clearTimeout(feedbackTimer);
+      feedbackTimer = setTimeout(() => fb.classList.remove("visible"), 2600);
+    }
+    const timeEl = $("#lastPredictedTime");
+    if (timeEl) {
+      timeEl.textContent = `Last analyzed at ${new Date().toLocaleTimeString()}`;
+    }
+    const gaugeCard = $("#gaugeResultsCard");
+    if (gaugeCard) {
+      gaugeCard.classList.remove("pulse-highlight");
+      void gaugeCard.offsetWidth;
+      gaugeCard.classList.add("pulse-highlight");
+    }
+  }
+
+  async function runPrediction(userTriggered = false) {
+    const btn = $("#runPredictBtn");
+    if (userTriggered && btn) {
+      btn.disabled = true;
+      btn.textContent = "Running Ensemble...";
+    }
+    const profile = readFormProfile();
+    try {
+      const res = await fetch("/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profile),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      STATE.apiConnected = true;
+      $("#engineStatusText").textContent = "Live Assessment";
+      renderPredictionResults(data);
+      if ($("#view-prevention").classList.contains("active")) {
+        runSimulation();
+      }
+      if (userTriggered) {
+        showPredictFeedback("Ensemble Updated ✓");
+        if (window.innerWidth < 1024 && $("#gaugeResultsCard")) {
+          $("#gaugeResultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }
+    } catch {
+      STATE.apiConnected = false;
+      $("#engineStatusText").textContent = "Local Mode";
+      const fallback = clientFallbackPredict(profile);
+      renderPredictionResults(fallback);
+      if (userTriggered) {
+        showPredictFeedback("Local Estimate Updated ✓");
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Run Ensemble Prediction";
+      }
+    }
+  }
+
+  function renderPredictionResults(res) {
+    STATE.lastPrediction = res;
+    const score = res.overall_risk_index ?? 0;
+    const arcTotal = 251.3;
+    const offset = arcTotal - (arcTotal * Math.min(100, Math.max(0, score))) / 100;
+
+    $("#gaugeArc").style.transition = "stroke-dashoffset 0.55s ease";
+    $("#gaugeArc").setAttribute("stroke-dashoffset", offset.toFixed(1));
+    $("#overallScoreVal").textContent = score.toFixed(1);
+
+    const badge = $("#overallTierBadge");
+    badge.className = `tier-badge ${tierClass(res.risk_tier)}`;
+    badge.textContent = res.risk_tier;
+
+    $("#relativeRiskTag").textContent = `${res.relative_risk_multiplier}x Baseline Risk`;
+    $("#kpiBmi").textContent = res.bmi;
+    $("#kpiTopCancer").textContent = res.cancer_breakdown?.[0]?.id?.toUpperCase() || "--";
+    $("#kpiFlags").textContent = (res.triage_flags || []).length;
+
+    const triageBox = $("#triageBox");
+    triageBox.classList.toggle("urgent", (res.triage_flags || []).length > 0);
+    $("#triageLevel").textContent = res.triage_level;
+    $("#triageSummary").textContent = res.triage_summary;
+
+    // Interaction alerts
+    const alerts = res.interaction_alerts || [];
+    const interCard = $("#interactionsCard");
+    if (alerts.length > 0) {
+      interCard.style.display = "block";
+      $("#interactionsList").innerHTML = alerts
+        .map(
+          (a) => `
+          <div class="alert-item ${a.severity === "critical" ? "critical" : ""}">
+            <strong>${escapeHtml(a.title)}</strong>
+            <div style="margin-top:0.2rem; color:var(--text-muted);">${escapeHtml(a.detail)}</div>
+          </div>`
+        )
+        .join("");
+    } else {
+      interCard.style.display = "none";
+    }
+
+    // Cancer Breakdown
+    $("#cancerBreakdownList").innerHTML = (res.cancer_breakdown || [])
+      .map(
+        (c) => `
+        <div class="bar-row">
+          <div class="bar-row-head">
+            <span><strong>${escapeHtml(c.name)}</strong> <span class="tier-badge ${tierClass(c.tier)}" style="padding:0.1rem 0.5rem; font-size:0.7rem;">${escapeHtml(c.tier)}</span></span>
+            <strong>${c.score.toFixed(1)}%</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${Math.min(100, c.score)}%; background:${scoreColor(c.score)};"></div>
+          </div>
+          <div class="bar-sub">
+            <span>Drivers: ${escapeHtml((c.drivers || []).join(" · "))}</span>
+            <span>
+              <button type="button" class="link-btn" data-jump-cancer="${escapeHtml(c.id)}">How it comes</button> ·
+              <button type="button" class="link-btn" data-jump-treat="${escapeHtml(c.id)}">Treatments</button>
+            </span>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    $$("[data-jump-cancer]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        STATE.selectedCancerId = btn.dataset.jumpCancer;
+        renderCancerDetail();
+        renderCancerExplorerList();
+        switchView("cancers");
+      })
+    );
+    $$("[data-jump-treat]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        STATE.selectedTreatmentCancerId = btn.dataset.jumpTreat;
+        $("#treatmentCancerSelect").value = STATE.selectedTreatmentCancerId;
+        renderTreatmentPathway();
+        switchView("treatments");
+      })
+    );
+
+    // XAI Attributions
+    const xai = res.feature_attributions || [];
+    $("#xaiList").innerHTML = xai.length
+      ? xai
+          .slice(0, 10)
+          .map((item) => {
+            const sign = item.points >= 0 ? "+" : "";
+            const cls = item.points >= 0 ? "pos" : "neg";
+            return `
+            <div class="xai-item">
+              <div>
+                <strong>${escapeHtml(item.label)}</strong> <span class="tag">${escapeHtml(item.category)}</span>
+                <div style="font-size:0.77rem; color:var(--text-soft); margin-top:0.15rem;">${escapeHtml(item.detail)}</div>
+              </div>
+              <div class="xai-pts ${cls}">${sign}${item.points.toFixed(1)} pts</div>
+            </div>`;
+          })
+          .join("")
+      : `<p class="card-subtitle">No significant modifiers beyond baseline.</p>`;
+
+    // Screenings & Prevention
+    const scr = res.screening_checklist || [];
+    $("#screeningChecklist").innerHTML = scr.length
+      ? `<div style="font-size:0.84rem; font-weight:700; margin-bottom:0.45rem;">Recommended Screenings for Your Profile</div>` +
+        scr
+          .map(
+            (s) => `
+          <div class="xai-item">
+            <div><strong>${escapeHtml(s.cancer)}:</strong> ${escapeHtml(s.action)}</div>
+            <span class="tag">${escapeHtml(s.priority)}</span>
+          </div>`
+          )
+          .join("")
+      : `<div class="xai-item"><div>No age/risk-triggered screenings currently overdue—continue routine annual wellness visits.</div></div>`;
+
+    const recs = res.prevention_recommendations || [];
+    $("#preventionRecs").innerHTML = recs.length
+      ? `<div style="font-size:0.84rem; font-weight:700; margin-bottom:0.45rem;">Top Quantified Prevention Actions</div>` +
+        recs
+          .map(
+            (r) => `
+          <div class="xai-item">
+            <div>
+              <strong>${escapeHtml(r.title)}</strong>
+              <div style="font-size:0.77rem; color:var(--text-soft);">${escapeHtml(r.detail)}</div>
+            </div>
+            <div class="xai-pts neg">-${r.impact_pts} pts</div>
+          </div>`
+          )
+          .join("")
+      : "";
+  }
+
+  /* ---------- What-If Prevention Simulator ---------- */
+  async function runSimulation() {
+    const profile = readFormProfile();
+    const modifications = {};
+    $$(".sim-toggle").forEach((el) => {
+      if (el.checked) modifications[el.value] = true;
+    });
+
+    try {
+      const res = await fetch("/api/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile, modifications }),
+      });
+      if (!res.ok) throw new Error("Sim API failed");
+      const data = await res.json();
+      $("#simBaseScore").textContent = data.baseline_score.toFixed(1);
+      $("#simBaseTier").textContent = data.baseline_tier;
+      $("#simNewScore").textContent = data.simulated_score.toFixed(1);
+      $("#simDeltaBadge").textContent = `-${Math.max(0, data.score_reduction).toFixed(1)} pts (${data.simulated_tier})`;
+    } catch {
+      const base = STATE.lastPrediction?.overall_risk_index ?? 25;
+      const count = Object.keys(modifications).length;
+      const simScore = Math.max(5, Number((base - count * 4.5).toFixed(1)));
+      $("#simBaseScore").textContent = base.toFixed(1);
+      $("#simNewScore").textContent = simScore.toFixed(1);
+      $("#simDeltaBadge").textContent = `-${(base - simScore).toFixed(1)} pts`;
+    }
+  }
+
+  /* ---------- Cancer Types & How They Commonly Come ---------- */
+  function getFilteredCancers() {
+    const q = ($("#cancerSearchInput").value || "").trim().toLowerCase();
+    const cat = $("#cancerCategoryFilter").value;
+    return (STATE.knowledge.cancer_types || []).filter((c) => {
+      if (cat !== "all" && c.category !== cat) return false;
+      if (!q) return true;
+      const hay = [
+        c.name,
+        c.summary,
+        c.system,
+        ...(c.common_causes || []),
+        ...(c.symptoms || []),
+        ...(c.biomarkers || []),
+        ...(c.how_it_comes || []).map((s) => `${s.step} ${s.detail}`),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderCancerExplorerList() {
+    const list = getFilteredCancers();
+    if (!list.some((c) => c.id === STATE.selectedCancerId) && list.length > 0) {
+      STATE.selectedCancerId = list[0].id;
+    }
+    $("#cancerExplorerList").innerHTML = list.length
+      ? list
+          .map(
+            (c) => `
+          <button type="button" class="cancer-list-card ${c.id === STATE.selectedCancerId ? "active" : ""}" data-cid="${escapeHtml(c.id)}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+              <strong>${escapeHtml(c.name)}</strong>
+              <span class="tag">${escapeHtml(c.category)}</span>
+            </div>
+            <div style="font-size:0.78rem; color:var(--text-soft); margin-top:0.25rem;">System: ${escapeHtml(c.system)}</div>
+          </button>`
+          )
+          .join("")
+      : `<div class="card">No matching cancers found. Try clearing your search filter.</div>`;
+
+    $$("[data-cid]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        STATE.selectedCancerId = btn.dataset.cid;
+        renderCancerExplorerList();
+        renderCancerDetail();
+      })
+    );
+  }
+
+  function renderCancerDetail() {
+    const cancer = (STATE.knowledge.cancer_types || []).find((c) => c.id === STATE.selectedCancerId);
+    if (!cancer) return;
+
+    $("#cancerDetailCard").innerHTML = `
+      <div class="card-header" style="flex-wrap:wrap;">
+        <div>
+          <span class="tag">${escapeHtml(cancer.category)} · ${escapeHtml(cancer.system)}</span>
+          <h2 class="card-title" style="font-size:1.3rem; margin-top:0.35rem;">${escapeHtml(cancer.name)}</h2>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="detailToTreatBtn">View Treatment Suggestions →</button>
+      </div>
+      <p style="margin-top:0; color:var(--text-muted); font-size:0.92rem;">${escapeHtml(cancer.summary)}</p>
+
+      <h3 style="margin:1.1rem 0 0.4rem; font-size:1rem;">How It Commonly Develops (Pathogenesis)</h3>
+      <div class="step-list">
+        ${(cancer.how_it_comes || [])
+          .map(
+            (s) => `
+          <div class="step-card">
+            <h4>${escapeHtml(s.step)}</h4>
+            <p>${escapeHtml(s.detail)}</p>
+          </div>`
+          )
+          .join("")}
+      </div>
+
+      <div class="two-col">
+        <div>
+          <h4 style="margin:0 0 0.35rem;">Common Causes &amp; Risk Factors</h4>
+          <ul class="bullet-list">
+            ${(cancer.common_causes || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}
+          </ul>
+        </div>
+        <div>
+          <h4 style="margin:0 0 0.35rem;">Common Warning Symptoms</h4>
+          <ul class="bullet-list">
+            ${(cancer.symptoms || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}
+          </ul>
+        </div>
+      </div>
+
+      <div class="triage-box" style="margin-top:1rem;">
+        <strong>Screening &amp; Early Detection:</strong> ${escapeHtml(cancer.screening)}
+      </div>
+
+      <div style="margin-top:0.9rem;">
+        <strong style="font-size:0.84rem;">Key Diagnostic &amp; Precision Biomarkers:</strong>
+        <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.4rem;">
+          ${(cancer.biomarkers || []).map((b) => `<span class="tag">${escapeHtml(b)}</span>`).join("")}
+        </div>
+      </div>
+    `;
+
+    $("#detailToTreatBtn").addEventListener("click", () => {
+      STATE.selectedTreatmentCancerId = cancer.id;
+      $("#treatmentCancerSelect").value = cancer.id;
+      renderTreatmentPathway();
+      switchView("treatments");
+    });
+  }
+
+  /* ---------- Prevention View ---------- */
+  function renderPreventionView() {
+    const pillars = STATE.knowledge.prevention?.primary || [];
+    $("#preventionPillarsGrid").innerHTML = pillars
+      .map(
+        (p) => `
+      <div class="card">
+        <span class="tag" style="background:var(--success-soft); color:var(--success);">${escapeHtml(p.impact)}</span>
+        <h3 class="card-title" style="margin-top:0.5rem;">${escapeHtml(p.title)}</h3>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin:0.45rem 0;">${escapeHtml(p.mechanism)}</p>
+        <ul class="bullet-list">
+          ${(p.actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}
+        </ul>
+      </div>`
+      )
+      .join("");
+
+    const matrix = STATE.knowledge.prevention?.screening_schedule || [];
+    $("#screeningMatrixBody").innerHTML = matrix
+      .map(
+        (row) => `
+      <tr>
+        <td><strong>${escapeHtml(row.cancer)}</strong></td>
+        <td>${escapeHtml(row.who)}</td>
+        <td>${escapeHtml(row.test)}</td>
+        <td style="color:var(--text-soft);">${escapeHtml(row.note)}</td>
+      </tr>`
+      )
+      .join("");
+  }
+
+  /* ---------- Treatment Suggestions View ---------- */
+  function renderTreatmentSelectors() {
+    const cancers = STATE.knowledge.cancer_types || [];
+    $("#treatmentCancerSelect").innerHTML = cancers
+      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
+      .join("");
+    $("#treatmentCancerSelect").value = STATE.selectedTreatmentCancerId;
+
+    $("#treatmentModalitiesGrid").innerHTML = (STATE.knowledge.treatment_modalities || [])
+      .map(
+        (m) => `
+      <div class="card">
+        <h3 class="card-title">${escapeHtml(m.name)}</h3>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin:0.4rem 0;"><strong>Role:</strong> ${escapeHtml(m.role)}</p>
+        <p style="font-size:0.82rem; color:var(--text-soft); margin:0.3rem 0;"><strong>Examples:</strong> ${escapeHtml(m.examples)}</p>
+        <p style="font-size:0.82rem; color:var(--text-soft); margin:0.3rem 0 0;"><strong>Common Use:</strong> ${escapeHtml(m.when_used)}</p>
+      </div>`
+      )
+      .join("");
+  }
+
+  function renderTreatmentPathway() {
+    const cancer = (STATE.knowledge.cancer_types || []).find((c) => c.id === STATE.selectedTreatmentCancerId);
+    if (!cancer) return;
+    const stage = STATE.selectedTreatmentStage;
+    const options = cancer.treatments?.[stage] || [];
+    const stageLabels = {
+      localized: "Localized Disease (Stage 0 / I / Early II)",
+      locally_advanced: "Locally Advanced Disease (Stage II–III)",
+      metastatic: "Metastatic / Systemic Disease (Stage IV)",
+    };
+
+    $("#treatmentPathwayContent").innerHTML = `
+      <div class="triage-box" style="margin-bottom:0.9rem;">
+        <strong>${escapeHtml(cancer.name)} — ${stageLabels[stage]}</strong>
+        <div style="margin-top:0.25rem; color:var(--text-muted);">Before finalizing systemic therapy, oncology teams verify pathology and molecular markers: <strong>${escapeHtml((cancer.biomarkers || []).join(", "))}</strong>.</div>
+      </div>
+      <div class="step-list">
+        ${options
+          .map(
+            (opt, idx) => `
+          <div class="step-card" style="border-left-color:var(--primary);">
+            <h4>Suggested Pathway Option ${idx + 1}</h4>
+            <p>${escapeHtml(opt)}</p>
+          </div>`
+          )
+          .join("")}
+      </div>
+      <div style="font-size:0.82rem; color:var(--text-soft);">
+        <strong>Multidisciplinary Care Note:</strong> Optimal treatment often combines tumor board review (surgical, medical, and radiation oncology), genetic counseling, nutrition support, and palliative symptom management from diagnosis onward.
+      </div>
+    `;
+  }
+
+  /* ---------- PDF Report Export & Per-Module Printing ---------- */
+  function buildClientFallbackPdf(profile, prediction) {
+    const clean = (t) =>
+      String(t ?? "")
+        .replace(/[^\x20-\x7E]/g, "-")
+        .replace(/\\/g, "\\\\")
+        .replace(/\(/g, "\\(")
+        .replace(/\)/g, "\\)");
+
+    const lines = [
+      "SV OncoPredict AI - Detailed Clinical Risk Report",
+      `Generated: ${new Date().toLocaleString()}`,
+      `Overall Risk Index: ${prediction.overall_risk_index}/100 (${prediction.risk_tier})`,
+      `Relative Risk: ${prediction.relative_risk_multiplier}x Baseline | BMI: ${prediction.bmi}`,
+      `Triage Guidance: ${prediction.triage_level}`,
+      `Profile: Age ${profile.age}, Sex ${profile.sex}, Smoking ${profile.smoking_status} (${profile.pack_years} pk-yrs)`,
+      "------------------------------------------------------------",
+      "Cancer-Type Specific Breakdown:",
+      ...(prediction.cancer_breakdown || []).map(
+        (c) => `  * ${c.name}: ${c.score}% (${c.tier})`
+      ),
+      "------------------------------------------------------------",
+      "Educational decision-support summary only; not a diagnosis.",
+    ];
+
+    let stream = "BT\n/F1 11 Tf\n48 790 Td\n15 TL\n";
+    lines.forEach((ln, idx) => {
+      stream += idx === 0 ? `(${clean(ln)}) Tj\n` : `T* (${clean(ln)}) Tj\n`;
+    });
+    stream += "ET";
+
+    const objs = [
+      "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+      "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+      `5 0 obj << /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    ];
+
+    let pdf = "%PDF-1.4\n";
+    const offsets = [0];
+    objs.forEach((o) => {
+      offsets.push(pdf.length);
+      pdf += o;
+    });
+    const xrefStart = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    offsets.slice(1).forEach((off) => {
+      pdf += `${String(off).padStart(10, "0")} 00000 n \n`;
+    });
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    return new Blob([pdf], { type: "application/pdf" });
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function exportReport() {
+    const exportBtn = $("#exportReportBtn");
+    const prevLabel = exportBtn ? exportBtn.textContent : "Export PDF Report";
+    if (exportBtn) {
+      exportBtn.disabled = true;
+      exportBtn.textContent = "Generating PDF...";
+    }
+
+    const profile = readFormProfile();
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const filename = `SV-OncoPredict-Detailed-Report-${dateTag}.pdf`;
+
+    try {
+      const res = await fetch("/api/export-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const pdfBlob = await res.blob();
+      triggerBlobDownload(pdfBlob, filename);
+    } catch {
+      const pred = STATE.lastPrediction || clientFallbackPredict(profile);
+      const fallbackBlob = buildClientFallbackPdf(profile, pred);
+      triggerBlobDownload(fallbackBlob, filename);
+    } finally {
+      if (exportBtn) {
+        exportBtn.disabled = false;
+        exportBtn.textContent = prevLabel;
+      }
+    }
+  }
+
+  function printModule(moduleName) {
+    if (moduleName) {
+      switchView(moduleName);
+    }
+    requestAnimationFrame(() => window.print());
+  }
+
+  /* ---------- Initialization ---------- */
+  async function syncKnowledgeFromBackend() {
+    try {
+      const res = await fetch("/api/knowledge");
+      if (res.ok) {
+        const remote = await res.json();
+        STATE.knowledge = { ...STATE.knowledge, ...remote };
+      }
+    } catch {
+      // Retain window.ONCO_DATA seamlessly
+    }
+  }
+
+  async function init() {
+    initTheme();
+
+    // Navigation pills
+    $$(".nav-pill").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+
+    // Form step tabs
+    $$(".form-tab").forEach((tab, idx) => tab.addEventListener("click", () => setFormPane(idx)));
+    $("#prevPaneBtn").addEventListener("click", () => setFormPane(STATE.activePaneIndex - 1));
+    $("#nextPaneBtn").addEventListener("click", () => setFormPane(STATE.activePaneIndex + 1));
+
+    // Presets
+    $$("[data-preset]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const preset = STATE.knowledge.presets?.[btn.dataset.preset];
+        if (preset) {
+          applyProfileToForm(preset);
+          schedulePredict(true, true);
+        }
+      })
+    );
+
+    $("#resetFormBtn").addEventListener("click", () => {
+      applyProfileToForm({
+        age: 40,
+        sex: "female",
+        height_cm: 168,
+        weight_kg: 66,
+        smoking_status: "never",
+        pack_years: 0,
+        alcohol_units_week: 1,
+        exercise_minutes_week: 150,
+        diet_quality: "moderate",
+        processed_meat_freq: "occasional",
+        sun_exposure: "moderate",
+        sunburns_history: 1,
+      });
+      schedulePredict(true, true);
+    });
+
+    $("#riskForm").addEventListener("input", () => {
+      updateLiveChips();
+      schedulePredict(false, false);
+    });
+    $("#riskForm").addEventListener("change", () => {
+      updateLiveChips();
+      schedulePredict(true, false);
+    });
+    $("#riskForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      updateLiveChips();
+      schedulePredict(true, true);
+    });
+    $("#runPredictBtn").addEventListener("click", (e) => {
+      e.preventDefault();
+      updateLiveChips();
+      schedulePredict(true, true);
+    });
+
+    // Cancer Explorer
+    $("#cancerSearchInput").addEventListener("input", renderCancerExplorerList);
+    $("#cancerCategoryFilter").addEventListener("change", renderCancerExplorerList);
+    renderCancerExplorerList();
+    renderCancerDetail();
+
+    // Prevention & Simulator
+    renderPreventionView();
+    $$(".sim-toggle").forEach((el) => el.addEventListener("change", runSimulation));
+
+    // Treatments
+    renderTreatmentSelectors();
+    renderTreatmentPathway();
+    $("#treatmentCancerSelect").addEventListener("change", (e) => {
+      STATE.selectedTreatmentCancerId = e.target.value;
+      renderTreatmentPathway();
+    });
+    $$(".stage-tab").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        STATE.selectedTreatmentStage = btn.dataset.stage;
+        $$(".stage-tab").forEach((t) => t.classList.toggle("active", t === btn));
+        renderTreatmentPathway();
+      })
+    );
+
+    // Export PDF & Per-Module Print
+    $("#exportReportBtn").addEventListener("click", exportReport);
+    $("#printReportBtn").addEventListener("click", () => printModule());
+    $$("[data-print-module]").forEach((btn) =>
+      btn.addEventListener("click", () => printModule(btn.dataset.printModule))
+    );
+
+    updateLiveChips();
+    await syncKnowledgeFromBackend();
+    renderCancerExplorerList();
+    renderCancerDetail();
+    renderPreventionView();
+    renderTreatmentSelectors();
+    renderTreatmentPathway();
+    await runPrediction(false);
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();
