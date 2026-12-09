@@ -69,6 +69,29 @@
         </div>
       </div>
 
+      <div class="telemetry-strip" aria-label="Live risk telemetry">
+        <div class="telemetry-card">
+          <div class="telemetry-lbl">Composite Risk Index</div>
+          <div class="telemetry-val" id="teleRiskIndex">--</div>
+          <div class="telemetry-sub" id="teleRiskTier">Awaiting input</div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-lbl">Primary Focus Pathway</div>
+          <div class="telemetry-val" id="teleTopCancer">--</div>
+          <div class="telemetry-sub" id="teleTopScore">--</div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-lbl">Modifiable Upside</div>
+          <div class="telemetry-val" id="teleUpside" style="color:var(--success);">--</div>
+          <div class="telemetry-sub">Reducible via lifestyle/vax</div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-lbl">Clinical Triage</div>
+          <div class="telemetry-val" id="teleTriage" style="font-size:1rem;">Routine</div>
+          <div class="telemetry-sub" id="teleFlagsSub">0 active flags</div>
+        </div>
+      </div>
+
       <div class="predictor-grid">
         <!-- Intake Form Card -->
         <div class="card">
@@ -370,14 +393,19 @@
 
           <!-- Cancer-Specific Breakdown -->
           <div class="card">
-            <div class="card-header">
+            <div class="card-header" style="flex-wrap:wrap;">
               <div>
                 <h3 class="card-title">Cancer-Type Specific Risk Profile</h3>
-                <p class="card-subtitle">Radial organ-risk signature &amp; ranked site breakdown</p>
+                <p class="card-subtitle">Radial organ-risk signature, interactive organ map &amp; ranked breakdown</p>
               </div>
-              <button type="button" class="btn btn-sm no-print" id="toggleRadarBtn" aria-expanded="true">Hide Radar</button>
+              <div class="viz-switch no-print" role="group" aria-label="Visualization mode">
+                <button type="button" class="viz-btn active" data-viz="radar">Radar</button>
+                <button type="button" class="viz-btn" data-viz="organ">Organ Map</button>
+                <button type="button" class="viz-btn" data-viz="none">Hide</button>
+              </div>
             </div>
             <div class="radar-wrap" id="radarChartWrap"></div>
+            <div class="radar-wrap collapsed" id="organMapWrap"></div>
             <div id="cancerBreakdownList"></div>
           </div>
 
@@ -394,12 +422,14 @@
 
           <!-- Screening & Action Plan -->
           <div class="card">
-            <div class="card-header">
+            <div class="card-header" style="flex-wrap:wrap;">
               <div>
                 <h3 class="card-title">Personalized Screening &amp; Prevention Plan</h3>
                 <p class="card-subtitle">Tailored to age, sex, exposure, genetics, and modifiable risks</p>
               </div>
+              <button type="button" class="btn btn-sm no-print" id="askDoctorQuestionsBtn">Generate Doctor Questions</button>
             </div>
+            <div id="optimalPathBox"></div>
             <div id="screeningChecklist"></div>
             <div id="preventionRecs" style="margin-top:0.9rem;"></div>
           </div>
@@ -462,17 +492,29 @@
             <label class="check-pill"><input type="checkbox" class="sim-toggle" value="uv_protection" /> Strict Daily SPF &amp; UV Care</label>
           </div>
         </div>
-        <div class="sim-compare">
-          <div style="text-align:center;">
-            <div style="font-size:0.75rem; color:var(--text-soft); font-weight:700;">CURRENT</div>
-            <div style="font-size:2rem; font-weight:800;" id="simBaseScore">--</div>
-            <span class="tag" id="simBaseTier">--</span>
+        <div class="sim-compare-wrap">
+          <div class="sim-compare">
+            <div style="text-align:center;">
+              <div style="font-size:0.75rem; color:var(--text-soft); font-weight:700;">CURRENT</div>
+              <div style="font-size:2rem; font-weight:800;" id="simBaseScore">--</div>
+              <span class="tag" id="simBaseTier">--</span>
+            </div>
+            <div style="font-size:1.5rem; font-weight:800; color:var(--primary);">→</div>
+            <div style="text-align:center;">
+              <div style="font-size:0.75rem; color:var(--text-soft); font-weight:700;">SIMULATED</div>
+              <div style="font-size:2rem; font-weight:800; color:var(--success);" id="simNewScore">--</div>
+              <span class="tag" id="simDeltaBadge">-0.0 pts</span>
+            </div>
           </div>
-          <div style="font-size:1.5rem; font-weight:800; color:var(--primary);">→</div>
-          <div style="text-align:center;">
-            <div style="font-size:0.75rem; color:var(--text-soft); font-weight:700;">SIMULATED</div>
-            <div style="font-size:2rem; font-weight:800; color:var(--success);" id="simNewScore">--</div>
-            <span class="tag" id="simDeltaBadge">-0.0 pts</span>
+          <div class="sim-bars">
+            <div class="sim-bar-row">
+              <span>Current</span>
+              <div class="bar-track"><div class="bar-fill" id="simBaseBar" style="width:20%; background:var(--warning);"></div></div>
+            </div>
+            <div class="sim-bar-row">
+              <span>Simulated</span>
+              <div class="bar-track"><div class="bar-fill" id="simNewBar" style="width:15%; background:var(--success);"></div></div>
+            </div>
           </div>
         </div>
       </div>

@@ -82,7 +82,7 @@ def _add_contrib(
         }
 
 
-def predict_cancer_risk(raw_input: Dict[str, Any]) -> Dict[str, Any]:
+def predict_cancer_risk(raw_input: Dict[str, Any], _skip_optimizer: bool = False) -> Dict[str, Any]:
     """Run the multi-layer ensemble risk assessment on normalized patient profile."""
     age = int(_clamp(float(raw_input.get("age", 42)), 18, 95))
     sex = str(raw_input.get("sex", "female")).lower()
@@ -670,7 +670,7 @@ def predict_cancer_risk(raw_input: Dict[str, Any]) -> Dict[str, Any]:
         except (TypeError, ValueError):
             pass
 
-    # Aggregate Overall Score
+    # Aggregate Overall Score (calibrated clinical & XAI-consistent score)
     base_score = 12.0
     total_points = sum(c["points"] for c in contribs.values())
     overall_score = round(_clamp(base_score + total_points, 4.0, 96.0), 1)
@@ -827,6 +827,8 @@ def predict_cancer_risk(raw_input: Dict[str, Any]) -> Dict[str, Any]:
             "priority": "Elevated",
         })
 
+    optimal_path = [] if _skip_optimizer else find_optimal_interventions(raw_input, overall_score)
+
     return {
         "overall_risk_index": overall_score,
         "risk_tier": overall_tier,
@@ -840,15 +842,69 @@ def predict_cancer_risk(raw_input: Dict[str, Any]) -> Dict[str, Any]:
         "interaction_alerts": interaction_alerts,
         "prevention_recommendations": recommendations[:6],
         "screening_checklist": applicable_screenings,
+        "optimal_action_path": optimal_path,
         "model_metadata": {
             "service": "SV OncoPredict AI",
             "layers": [
                 "Epidemiological Log-Odds Baseline (Age/Sex)",
                 "Non-Linear Carcinogen Interaction Tree",
                 "Bayesian Symptom & Biomarker Triage",
+                "Greedy Counterfactual Risk Optimizer",
             ],
         },
     }
+
+
+_OPTIMIZER_ACTIONS = [
+    ("quit_smoking", "Eliminate Tobacco / Smoke Exposure"),
+    ("zero_alcohol", "Eliminate Alcohol Intake"),
+    ("healthy_bmi", "Optimize BMI (<25 kg/m²)"),
+    ("regular_exercise", "Reach 180+ Min/Wk Exercise"),
+    ("high_fiber_diet", "High-Fiber Diet & Cut Processed Meat"),
+    ("vaccinations", "Complete HPV & Hep B Vaccines"),
+    ("uv_protection", "Strict Daily SPF & UV Protection"),
+]
+
+
+def find_optimal_interventions(
+    base_profile: Dict[str, Any], current_score: float, max_steps: int = 3
+) -> List[Dict[str, Any]]:
+    """Greedy counterfactual optimizer finding highest-ROI risk-reducing actions."""
+    working = dict(base_profile)
+    running_score = current_score
+    remaining = list(_OPTIMIZER_ACTIONS)
+    chosen: List[Dict[str, Any]] = []
+
+    for _ in range(max_steps):
+        best_key = ""
+        best_label = ""
+        best_new_score = running_score
+        best_profile = working
+
+        for key, label in remaining:
+            candidate = apply_counterfactual_changes(working, {key: True})
+            cand_score = predict_cancer_risk(candidate, _skip_optimizer=True)["overall_risk_index"]
+            if cand_score < best_new_score - 0.15:
+                best_new_score = cand_score
+                best_key = key
+                best_label = label
+                best_profile = candidate
+
+        if not best_key:
+            break
+
+        delta = round(running_score - best_new_score, 1)
+        chosen.append({
+            "key": best_key,
+            "label": best_label,
+            "delta_pts": delta,
+            "projected_score": best_new_score,
+        })
+        running_score = best_new_score
+        working = best_profile
+        remaining = [(k, l) for k, l in remaining if k != best_key]
+
+    return chosen
 
 
 def apply_counterfactual_changes(

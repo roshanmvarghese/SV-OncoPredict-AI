@@ -386,6 +386,65 @@
     `;
   }
 
+  function renderOrganMap(breakdown) {
+    const wrap = $("#organMapWrap");
+    if (!wrap) return;
+    const scoreMap = Object.fromEntries((breakdown || []).map((c) => [c.id, c]));
+    const pelvicNode = scoreMap.cervical
+      ? { id: "cervical", label: "Cervical", x: 90, y: 268 }
+      : { id: "prostate", label: "Prostate", x: 90, y: 268 };
+    const nodes = [
+      { id: "oral", label: "Oral / Head", x: 190, y: 34 },
+      { id: "lung", label: "Lungs", x: 90, y: 94 },
+      { id: "breast", label: "Breast", x: 290, y: 94 },
+      { id: "liver", label: "Liver", x: 90, y: 152 },
+      { id: "stomach", label: "Stomach", x: 290, y: 152 },
+      { id: "pancreatic", label: "Pancreas", x: 90, y: 210 },
+      { id: "colorectal", label: "Colorectal", x: 290, y: 210 },
+      pelvicNode,
+      { id: "melanoma", label: "Skin / UV", x: 290, y: 268 },
+    ];
+
+    const pills = nodes
+      .filter((n) => scoreMap[n.id])
+      .map((n) => {
+        const item = scoreMap[n.id];
+        const col = scoreColor(item.score);
+        return `
+          <g class="organ-node" data-organ-jump="${escapeHtml(n.id)}" role="button" tabindex="0" aria-label="${escapeHtml(n.label)} ${item.score.toFixed(1)} percent">
+            <rect x="${n.x - 78}" y="${n.y - 21}" width="156" height="42" rx="12" fill="var(--bg-subtle)" stroke="${col}" stroke-width="2" />
+            <circle cx="${n.x - 61}" cy="${n.y}" r="5.2" fill="${col}" />
+            <text x="${n.x - 50}" y="${n.y - 3}" font-size="10" font-weight="700" fill="var(--text)">${escapeHtml(n.label)}</text>
+            <text x="${n.x - 50}" y="${n.y + 11}" font-size="9" font-weight="700" fill="${col}">${item.score.toFixed(1)}% · ${escapeHtml(item.tier)}</text>
+          </g>
+        `;
+      })
+      .join("");
+
+    wrap.innerHTML = `
+      <svg viewBox="0 0 380 304" width="380" height="304" role="img" aria-label="Interactive organ risk heatmap">
+        <path d="M190 14 C210 14 222 28 222 46 C222 58 214 68 206 74 L244 92 C258 100 264 116 264 138 L264 236 C264 256 250 268 232 268 L148 268 C130 268 116 256 116 236 L116 138 C116 116 122 100 136 92 L174 74 C166 68 158 58 158 46 C158 28 170 14 190 14 Z" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 4" />
+        ${pills}
+      </svg>
+    `;
+
+    wrap.querySelectorAll("[data-organ-jump]").forEach((el) => {
+      const go = () => {
+        STATE.selectedCancerId = el.getAttribute("data-organ-jump");
+        renderCancerDetail();
+        renderCancerExplorerList();
+        switchView("cancers");
+      };
+      el.addEventListener("click", go);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          go();
+        }
+      });
+    });
+  }
+
   function renderPredictionResults(res) {
     STATE.lastPrediction = res;
     const score = res.overall_risk_index ?? 0;
@@ -411,6 +470,22 @@
     const ctxPill = $("#chatContextPill");
     if (ctxPill) {
       ctxPill.textContent = `Profile: ${score.toFixed(1)}/100 · ${res.risk_tier}`;
+    }
+
+    // Telemetry strip updates
+    const topItem = res.cancer_breakdown?.[0];
+    const upsidePts = (res.prevention_recommendations || []).reduce((acc, r) => acc + (Number(r.impact_pts) || 0), 0);
+    const flagsCount = (res.triage_flags || []).length;
+    if ($("#teleRiskIndex")) {
+      $("#teleRiskIndex").textContent = `${score.toFixed(1)} / 100`;
+      $("#teleRiskIndex").style.color = scoreColor(clamped);
+      $("#teleRiskTier").textContent = `${res.risk_tier} · ${res.relative_risk_multiplier}x Baseline`;
+      $("#teleTopCancer").textContent = topItem ? topItem.id.toUpperCase() : "--";
+      $("#teleTopScore").textContent = topItem ? `${topItem.score.toFixed(1)}% (${topItem.tier})` : "--";
+      $("#teleUpside").textContent = upsidePts > 0 ? `-${Math.min(45, upsidePts).toFixed(1)} pts` : "Optimal";
+      $("#teleTriage").textContent = flagsCount > 0 ? "Prompt Review" : "Routine";
+      $("#teleTriage").style.color = flagsCount > 0 ? "var(--danger)" : "var(--success)";
+      $("#teleFlagsSub").textContent = `${flagsCount} active triage flag${flagsCount === 1 ? "" : "s"}`;
     }
 
     const badge = $("#overallTierBadge");
@@ -445,8 +520,9 @@
       interCard.style.display = "none";
     }
 
-    // Cancer Breakdown + Radar
+    // Cancer Breakdown + Radar + Organ Heatmap
     renderRadarChart(res.cancer_breakdown || []);
+    renderOrganMap(res.cancer_breakdown || []);
     $("#cancerBreakdownList").innerHTML = (res.cancer_breakdown || [])
       .map(
         (c) => `
@@ -509,6 +585,23 @@
           .join("")
       : `<p class="card-subtitle">No significant modifiers beyond baseline.</p>`;
 
+    const optPath = res.optimal_action_path || [];
+    if ($("#optimalPathBox")) {
+      $("#optimalPathBox").innerHTML = optPath.length
+        ? `<div class="triage-box" style="margin-top:0; margin-bottom:0.85rem; border-left-color:var(--success);">
+            <strong>AI Optimal Risk-Reduction Path (Greedy Counterfactual Optimizer)</strong>
+            <div style="margin-top:0.35rem; display:grid; gap:0.32rem;">
+              ${optPath
+                .map(
+                  (step, idx) =>
+                    `<div style="font-size:0.82rem;"><strong>Step ${idx + 1}:</strong> ${escapeHtml(step.label)} <span class="xai-pts neg">(-${step.delta_pts} pts -> ${step.projected_score})</span></div>`
+                )
+                .join("")}
+            </div>
+          </div>`
+        : "";
+    }
+
     // Screenings & Prevention
     const scr = res.screening_checklist || [];
     $("#screeningChecklist").innerHTML = scr.length
@@ -562,6 +655,14 @@
       $("#simBaseTier").textContent = data.baseline_tier;
       $("#simNewScore").textContent = data.simulated_score.toFixed(1);
       $("#simDeltaBadge").textContent = `-${Math.max(0, data.score_reduction).toFixed(1)} pts (${data.simulated_tier})`;
+      if ($("#simBaseBar")) {
+        $("#simBaseBar").style.width = `${Math.min(100, Math.max(4, data.baseline_score))}%`;
+        $("#simBaseBar").style.background = scoreColor(data.baseline_score);
+      }
+      if ($("#simNewBar")) {
+        $("#simNewBar").style.width = `${Math.min(100, Math.max(4, data.simulated_score))}%`;
+        $("#simNewBar").style.background = scoreColor(data.simulated_score);
+      }
     } catch {
       const base = STATE.lastPrediction?.overall_risk_index ?? 25;
       const count = Object.keys(modifications).length;
@@ -569,6 +670,8 @@
       $("#simBaseScore").textContent = base.toFixed(1);
       $("#simNewScore").textContent = simScore.toFixed(1);
       $("#simDeltaBadge").textContent = `-${(base - simScore).toFixed(1)} pts`;
+      if ($("#simBaseBar")) $("#simBaseBar").style.width = `${Math.min(100, base)}%`;
+      if ($("#simNewBar")) $("#simNewBar").style.width = `${Math.min(100, simScore)}%`;
     }
   }
 
@@ -898,16 +1001,30 @@
       btn.addEventListener("click", () => switchView(btn.dataset.view))
     );
 
-    const toggleRadarBtn = $("#toggleRadarBtn");
-    if (toggleRadarBtn) {
-      toggleRadarBtn.addEventListener("click", () => {
-        const wrap = $("#radarChartWrap");
-        if (!wrap) return;
-        const collapsed = wrap.classList.toggle("collapsed");
-        toggleRadarBtn.textContent = collapsed ? "Show Radar" : "Hide Radar";
-        toggleRadarBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-      });
-    }
+    $$(".viz-btn").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.viz;
+        $$(".viz-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        const radar = $("#radarChartWrap");
+        const organ = $("#organMapWrap");
+        if (radar) radar.classList.toggle("collapsed", mode !== "radar");
+        if (organ) organ.classList.toggle("collapsed", mode !== "organ");
+      })
+    );
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && $("#aiChatDrawer") && !$("#aiChatDrawer").hidden) {
+        $("#aiChatDrawer").hidden = true;
+      }
+      if (
+        e.key === "/" &&
+        $("#view-cancers").classList.contains("active") &&
+        document.activeElement?.tagName !== "INPUT"
+      ) {
+        e.preventDefault();
+        $("#cancerSearchInput")?.focus();
+      }
+    });
 
     // Form step tabs
     $$(".form-tab").forEach((tab, idx) => tab.addEventListener("click", () => setFormPane(idx)));
@@ -1016,6 +1133,7 @@
     for (const line of lines) {
       const trimmed = line.trim();
       const formatted = trimmed
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/_(.+?)_/g, "<em>$1</em>");
       if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
@@ -1060,19 +1178,48 @@
     ];
     let currentSuggestions = [
       "Explain my current risk score",
+      "Generate doctor visit questions",
       "How does lung cancer develop?",
       "How can I lower my risk?",
-      "Explain cancer treatment options",
     ];
 
+    let isThinking = false;
+    let streamTimer = null;
+
     function renderMessages() {
-      msgBox.innerHTML = STATE.chatHistory
+      const bubbles = STATE.chatHistory
         .map((m) => {
           const content = m.role === "assistant" ? formatChatMarkdown(m.text) : escapeHtml(m.text);
           return `<div class="chat-bubble ${m.role === "user" ? "user" : "assistant"}">${content}</div>`;
         })
         .join("");
+      const thinkingHtml = isThinking
+        ? `<div class="chat-bubble assistant" aria-label="AI thinking"><div class="typing-dots"><span></span><span></span><span></span></div></div>`
+        : "";
+      msgBox.innerHTML = bubbles + thinkingHtml;
       msgBox.scrollTop = msgBox.scrollHeight;
+    }
+
+    function streamAssistantReply(fullText) {
+      clearInterval(streamTimer);
+      const words = String(fullText || "").split(/(\s+)/);
+      if (words.length <= 8) {
+        STATE.chatHistory.push({ role: "assistant", text: fullText });
+        renderMessages();
+        return;
+      }
+      STATE.chatHistory.push({ role: "assistant", text: "" });
+      const idx = STATE.chatHistory.length - 1;
+      let cursor = 0;
+      const chunkSize = Math.max(2, Math.ceil(words.length / 26));
+      streamTimer = setInterval(() => {
+        cursor = Math.min(words.length, cursor + chunkSize);
+        STATE.chatHistory[idx].text = words.slice(0, cursor).join("");
+        renderMessages();
+        if (cursor >= words.length) {
+          clearInterval(streamTimer);
+        }
+      }, 24);
     }
 
     function renderSuggestions() {
@@ -1097,13 +1244,16 @@
     async function sendMessage(text) {
       const clean = String(text || "").trim();
       if (!clean) return;
+      clearInterval(streamTimer);
       STATE.chatHistory.push({ role: "user", text: clean });
       input.value = "";
+      isThinking = true;
       renderMessages();
 
       sendBtn.disabled = true;
       sendBtn.textContent = "...";
       const profile = readFormProfile();
+      let replyText = "";
 
       try {
         const res = await fetch("/api/chat", {
@@ -1117,29 +1267,33 @@
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        STATE.chatHistory.push({ role: "assistant", text: data.reply || "No reply returned." });
+        replyText = data.reply || "No reply returned.";
         if (modeBadge) {
-          modeBadge.textContent = data.mode === "gemini" ? `Gemini AI (${data.model})` : "Clinical Knowledge AI";
+          modeBadge.textContent = data.mode === "gemini" ? `Gemini AI (${data.model})` : "SV OncoPredict AI";
         }
         if (Array.isArray(data.suggestions) && data.suggestions.length) {
           currentSuggestions = data.suggestions;
         }
       } catch {
         const pred = STATE.lastPrediction || clientFallbackPredict(profile);
-        STATE.chatHistory.push({
-          role: "assistant",
-          text: `Your current Risk Index is **${pred.overall_risk_index}/100 (${pred.risk_tier})**. Explore the **Cancer Types**, **Prevention**, and **Treatment Suggestions** tabs for full clinical details.`,
-        });
+        replyText = `Your current Risk Index is **${pred.overall_risk_index}/100 (${pred.risk_tier})**. Ask about any cancer type, symptoms, prevention, or treatment for a brief breakdown.`;
       } finally {
+        isThinking = false;
         sendBtn.disabled = false;
         sendBtn.textContent = "Send";
-        renderMessages();
         renderSuggestions();
+        streamAssistantReply(replyText);
       }
     }
 
     if (fab) fab.addEventListener("click", () => setOpen(drawer.hidden));
     if (topBtn) topBtn.addEventListener("click", () => setOpen(true));
+    if ($("#askDoctorQuestionsBtn")) {
+      $("#askDoctorQuestionsBtn").addEventListener("click", () => {
+        setOpen(true);
+        sendMessage("Generate doctor visit questions for my profile");
+      });
+    }
     if (closeBtn) closeBtn.addEventListener("click", () => setOpen(false));
     if (clearBtn) {
       clearBtn.addEventListener("click", () => {

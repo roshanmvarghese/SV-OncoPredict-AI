@@ -110,6 +110,31 @@ class TestModelEngine(unittest.TestCase):
         sim_res = predict_cancer_risk(sim_profile)
         self.assertLess(sim_res["overall_risk_index"], base_res["overall_risk_index"] - 20)
 
+    def test_optimal_action_path_and_score_consistency(self):
+        res = predict_cancer_risk({
+            "age": 44,
+            "sex": "female",
+            "height_cm": 168,
+            "weight_kg": 68,
+        })
+        # Score must remain consistent with 12.0 + sum(XAI attributions)
+        expected = round(max(4.0, min(96.0, 12.0 + sum(a["points"] for a in res["feature_attributions"]))), 1)
+        self.assertEqual(res["overall_risk_index"], expected)
+        self.assertEqual(res["overall_risk_index"], 15.8)
+
+        high = predict_cancer_risk({
+            "age": 56,
+            "sex": "male",
+            "bmi": 31,
+            "smoking_status": "current",
+            "pack_years": 25,
+            "alcohol_units_week": 16,
+            "exercise_minutes_week": 20,
+        })
+        opt = high["optimal_action_path"]
+        self.assertGreaterEqual(len(opt), 2)
+        self.assertGreater(opt[0]["delta_pts"], 0)
+
 
 class TestHttpServer(unittest.TestCase):
     @classmethod
@@ -280,7 +305,7 @@ class TestVercelHandlers(unittest.TestCase):
         self.assertEqual(st, 200)
         chat_res = json.loads(raw.decode("utf-8"))
         self.assertIn("reply", chat_res)
-        self.assertIn("Risk Assessment", chat_res["reply"])
+        self.assertIn("Risk Summary", chat_res["reply"])
 
         st, _, raw = self._call_handler(
             "api/chat.py",
@@ -290,6 +315,31 @@ class TestVercelHandlers(unittest.TestCase):
         self.assertEqual(st, 200)
         lung_res = json.loads(raw.decode("utf-8"))
         self.assertIn("Lung Cancer", lung_res["reply"])
+
+        st, _, raw = self._call_handler(
+            "api/chat.py",
+            "POST",
+            {"message": "What is BRCA?", "profile": {"age": 40, "sex": "female"}},
+        )
+        self.assertEqual(st, 200)
+        self.assertIn("BRCA1", json.loads(raw.decode("utf-8"))["reply"])
+
+        st, _, raw = self._call_handler(
+            "api/chat.py",
+            "POST",
+            {"message": "Does sugar cause cancer?", "profile": {"age": 40, "sex": "female"}},
+        )
+        self.assertEqual(st, 200)
+        self.assertIn("Sugar", json.loads(raw.decode("utf-8"))["reply"])
+
+        st, _, raw = self._call_handler(
+            "api/chat.py",
+            "POST",
+            {"message": "Generate doctor visit questions", "profile": {"age": 55, "sex": "male", "smoking_status": "current", "pack_years": 25}},
+        )
+        self.assertEqual(st, 200)
+        doc_res = json.loads(raw.decode("utf-8"))
+        self.assertIn("Key Questions for Your Doctor", doc_res["reply"])
 
 
 if __name__ == "__main__":
