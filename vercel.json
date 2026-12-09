@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": null,
+  "outputDirectory": "static",
+  "functions": {
+    "api/*.py": {
+      "includeFiles": "{knowledge_base.py,model_engine.py,report_pdf.py,api/_shared.py}"
+    }
+  }
+}

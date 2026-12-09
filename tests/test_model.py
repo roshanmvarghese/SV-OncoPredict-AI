@@ -212,5 +212,51 @@ class TestHttpServer(unittest.TestCase):
         self.assertIn(b"Page 2 of", pdf_bytes)
 
 
+class TestVercelHandlers(unittest.TestCase):
+    def _call_handler(self, file_path, method="GET", body=None):
+        import importlib.util
+        from pathlib import Path
+
+        spec = importlib.util.spec_from_file_location("vercel_ep", str(Path(file_path)))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), mod.handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            data = json.dumps(body).encode("utf-8") if body is not None else None
+            headers = {"Content-Type": "application/json"} if body is not None else {}
+            req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/", data=data, headers=headers, method=method)
+            with opener.open(req) as resp:
+                return resp.status, dict(resp.headers), resp.read()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_vercel_python_endpoints(self):
+        st, _, raw = self._call_handler("api/health.py", "GET")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw.decode("utf-8"))["status"], "ok")
+
+        st, _, raw = self._call_handler("api/knowledge.py", "GET")
+        self.assertEqual(st, 200)
+        self.assertGreaterEqual(len(json.loads(raw.decode("utf-8"))["cancer_types"]), 12)
+
+        st, _, raw = self._call_handler("api/predict.py", "POST", {"age": 50, "sex": "female"})
+        self.assertEqual(st, 200)
+        self.assertIn("overall_risk_index", json.loads(raw.decode("utf-8")))
+
+        st, _, raw = self._call_handler("api/simulate.py", "POST", {"profile": {"age": 55, "sex": "male", "smoking_status": "current", "pack_years": 25}, "modifications": {"quit_smoking": True}})
+        self.assertEqual(st, 200)
+        self.assertGreater(json.loads(raw.decode("utf-8"))["score_reduction"], 0)
+
+        st, hdrs, raw = self._call_handler("api/export-pdf.py", "POST", {"profile": {"age": 50, "sex": "male"}})
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("Content-Type"), "application/pdf")
+        self.assertTrue(raw.startswith(b"%PDF-1.4"))
+
+
 if __name__ == "__main__":
     unittest.main()

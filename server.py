@@ -19,42 +19,11 @@ from typing import Any, Dict
 from urllib.parse import urlparse
 
 from knowledge_base import CANCER_TYPES, PREVENTION_PLAYBOOK, TREATMENT_MODALITIES
-from model_engine import predict_cancer_risk
+from model_engine import apply_counterfactual_changes, predict_cancer_risk, simulate_prevention
 from report_pdf import build_detailed_pdf_report
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-
-
-def apply_counterfactual_changes(
-    base_profile: Dict[str, Any], modifications: Dict[str, Any]
-) -> Dict[str, Any]:
-    """Create a modified patient profile for 'What-If' prevention simulation."""
-    sim = dict(base_profile)
-    if modifications.get("quit_smoking"):
-        if str(sim.get("smoking_status", "")).lower() == "current":
-            sim["smoking_status"] = "former"
-            sim["pack_years"] = max(0.0, float(sim.get("pack_years", 10) or 10) * 0.4)
-        elif str(sim.get("smoking_status", "")).lower() == "secondhand":
-            sim["smoking_status"] = "never"
-    if modifications.get("zero_alcohol"):
-        sim["alcohol_units_week"] = 0
-    if modifications.get("healthy_bmi"):
-        current_bmi = float(sim.get("bmi", 26) or 26)
-        if current_bmi > 23.5:
-            sim["bmi"] = 23.0
-    if modifications.get("regular_exercise"):
-        sim["exercise_minutes_week"] = max(180, float(sim.get("exercise_minutes_week", 0) or 0))
-    if modifications.get("high_fiber_diet"):
-        sim["diet_quality"] = "high_fiber"
-        sim["processed_meat_freq"] = "rare"
-    if modifications.get("vaccinations"):
-        vax = set(sim.get("vaccinations", []) or [])
-        vax.update(["hpv_vaccine", "hbv_vaccine"])
-        sim["vaccinations"] = sorted(vax)
-    if modifications.get("uv_protection"):
-        sim["sun_exposure"] = "low"
-    return sim
 
 
 class OncoHandler(BaseHTTPRequestHandler):
@@ -134,20 +103,7 @@ class OncoHandler(BaseHTTPRequestHandler):
         if route == "/api/simulate":
             base_profile = payload.get("profile", {})
             modifications = payload.get("modifications", {})
-            baseline = predict_cancer_risk(base_profile)
-            sim_profile = apply_counterfactual_changes(base_profile, modifications)
-            simulated = predict_cancer_risk(sim_profile)
-            self._send_json(
-                HTTPStatus.OK,
-                {
-                    "baseline_score": baseline["overall_risk_index"],
-                    "baseline_tier": baseline["risk_tier"],
-                    "simulated_score": simulated["overall_risk_index"],
-                    "simulated_tier": simulated["risk_tier"],
-                    "score_reduction": round(baseline["overall_risk_index"] - simulated["overall_risk_index"], 1),
-                    "simulated_result": simulated,
-                },
-            )
+            self._send_json(HTTPStatus.OK, simulate_prevention(base_profile, modifications))
             return
 
         if route == "/api/export-pdf":
