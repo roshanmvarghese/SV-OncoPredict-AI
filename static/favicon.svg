@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SV OncoPredict AI Logo">
+  <defs>
+    <linearGradient id="svLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#svLogoGrad)" />
+  <path d="M32 10 L50 17.5 V31 C50 42.5 42.2 50.8 32 54.5 C21.8 50.8 14 42.5 14 31 V17.5 Z" fill="rgba(255,255,255,0.16)" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round" />
+  <path d="M18 33 H24 L27.5 24.5 L32 40.5 L36.2 28.5 L39 33 H46" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="46" cy="33" r="2.2" fill="#34d399" />
+</svg>

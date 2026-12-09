@@ -13,8 +13,8 @@ For full technical architecture, API schemas, model methodology, and user guides
      1. *Epidemiological Log-Odds Baseline*: Age and biological sex incidence calibration across 10 major cancer pathways.
      2. *Non-Linear Carcinogen Interaction Tree*: Detects synergistic multipliers (Smoking × Asbestos, Smoking × Radon, Tobacco × Heavy Alcohol, Viral Hepatitis × Alcohol).
      3. *Bayesian Symptom & Biomarker Triage*: Updates diagnostic urgency for red-flag symptoms (hemoptysis, rectal bleeding, breast lump, ABCDE mole changes, jaundice, unexplained weight loss, abnormal bleeding, oral ulcer, dysphagia) and optional serum markers (`PSA`, `CEA`, `AFP`, `hs-CRP`).
-   - **Explainable AI (XAI) Attribution:** Itemized breakdown showing exact positive risk drivers and protective offsets.
-   - **Interactive SVG Risk Gauge, Cancer-Specific Breakdown, Per-Module Print & Multi-Page PDF Export** (`report_pdf.py`).
+   - **Explainable AI (XAI) Attribution:** Itemized breakdown with proportional divergence waterfall bars showing exact positive risk drivers and protective offsets.
+   - **Interactive SVG Risk Gauge, 7-Axis Radial Risk Radar, Per-Module Print & Multi-Page PDF Export** (`report_pdf.py`).
 
 2. **Cancer Types & How They Commonly Develop (`knowledge_base.py`)**
    - Covers **12 major cancers**: Lung (NSCLC & SCLC), Breast, Colorectal, Prostate, Skin (Melanoma & Non-Melanoma), Cervical, Liver (HCC), Stomach (Gastric), Pancreatic (PDAC), Leukemia (AML/CML/ALL/CLL), Lymphoma (Hodgkin & Non-Hodgkin), and Oral/Oropharyngeal.
@@ -28,15 +28,20 @@ For full technical architecture, API schemas, model methodology, and user guides
    - Stage-stratified treatment pathways (**Localized**, **Locally Advanced**, **Metastatic/Systemic**) for every cancer type, paired with key biomarker tests (`EGFR`, `HER2`, `BRCA1/2`, `MSI-H/dMMR`, `PD-L1`, `BRAF`, `BCR-ABL`).
    - Reference guide covering Surgery, Precision Radiation (IMRT/SBRT), Chemotherapy, Immunotherapy/CAR-T, Targeted Precision Medicine, and Hormone/Endocrine Therapy.
 
+5. **AI Oncology Chat Assistant (`ai_assistant.py`, `/api/chat`)**
+   - Context-aware chat drawer synced with your live risk profile, powered by **Gemini (`gemini-2.5-flash`)** when `GEMINI_API_KEY` is configured or a built-in knowledge-grounded Clinical Assistant fallback.
+
 ## Project Structure
 
-- `server.py` — Cross-platform Python 3 HTTP server & REST API (`/api/health`, `/api/knowledge`, `/api/predict`, `/api/simulate`, `/api/export-pdf`).
-- `model_engine.py` — Multi-layer cancer risk prediction and clinical triage engine.
+- `server.py` — Cross-platform Python 3 HTTP server & REST API (`/api/health`, `/api/knowledge`, `/api/predict`, `/api/simulate`, `/api/export-pdf`, `/api/chat`).
+- `vercel.json` & `api/` — Vercel static + Python serverless functions (`health.py`, `knowledge.py`, `predict.py`, `simulate.py`, `export-pdf.py`, `chat.py`).
+- `model_engine.py` — Multi-layer cancer risk prediction, triage, and counterfactual simulation engine.
 - `knowledge_base.py` — Structured oncology knowledge base.
+- `ai_assistant.py` — Gemini API + clinical knowledge-grounded oncology chat engine.
 - `report_pdf.py` — Zero-dependency multi-page PDF 1.4 clinical report generator.
-- `static/index.html`, `static/styles.css`, `static/data.js`, `static/app.js` — Responsive, cross-platform web interface (Light & Dark mode, per-module print stylesheets, mobile touch ergonomics).
+- `static/` — Responsive mobile-first web UI (`index.html`, `styles.css`, `data.js`, `app.js`, `favicon.svg`) with Light/Dark mode, fixed mobile bottom dock, and per-module print stylesheets.
 - `run.bat` / `run.sh` — Windows and macOS/Linux launch scripts.
-- `tests/test_model.py` — Unit and HTTP API integration tests.
+- `tests/test_model.py` — Unit, PDF, HTTP server, and Vercel handler tests.
 - `DOCUMENTATION.md` — Complete system & developer documentation.
 
 ## Running Locally (Windows, macOS, Linux)

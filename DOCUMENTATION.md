@@ -10,42 +10,52 @@
 2. [Architecture & Data Flow](#2-architecture--data-flow)
 3. [File-by-File Codebase Reference](#3-file-by-file-codebase-reference)
 4. [Prediction Model Methodology](#4-prediction-model-methodology)
-5. [Oncology Knowledge Base](#5-oncology-knowledge-base)
-6. [REST API Specification](#6-rest-api-specification)
-7. [PDF Report Generator & Per-Module Printing](#7-pdf-report-generator--per-module-printing)
-8. [Frontend User Guide](#8-frontend-user-guide)
-9. [Cross-Platform Setup, Deployment & Testing](#9-cross-platform-setup-deployment--testing)
+5. [AI Oncology Chat Assistant](#5-ai-oncology-chat-assistant)
+6. [Oncology Knowledge Base](#6-oncology-knowledge-base)
+7. [REST API Specification](#7-rest-api-specification)
+8. [PDF Report Generator & Per-Module Printing](#8-pdf-report-generator--per-module-printing)
+9. [Frontend UI, Mobile Ergonomics & Brand Logo](#9-frontend-ui-mobile-ergonomics--brand-logo)
+10. [Local Setup, Vercel Deployment & Testing](#10-local-setup-vercel-deployment--testing)
 
 ---
 
 ## 1. System Overview
 
-**SV OncoPredict AI** is a zero-dependency, cross-platform full-stack oncology intelligence web application built with Python 3 (standard library) and vanilla HTML5/CSS3/ES6 JavaScript. It unifies four interactive clinical and educational modules:
+**SV OncoPredict AI** is a zero-dependency, cross-platform full-stack oncology intelligence web application built with Python 3 (standard library) and vanilla HTML5/CSS3/ES6 JavaScript. It runs locally via Python (`server.py`) and deploys serverless on **Vercel** (`vercel.json` + `api/*.py`).
 
-1. **AI Risk Predictor** — Multi-factor cancer risk stratification with Explainable AI (XAI) factor attribution, carcinogen synergy alerts, personalized screening recommendations, and symptom/biomarker triage.
+It unifies five interactive clinical and educational capabilities:
+
+1. **AI Risk Predictor** — Multi-factor cancer risk stratification with a 7-axis radial risk radar chart, animated risk gauge, Explainable AI (XAI) divergence waterfall bars, carcinogen synergy alerts, personalized screening recommendations, and symptom/biomarker triage.
 2. **Cancer Types & How They Come** — Searchable encyclopedia of 12 major cancers explaining cellular origins, 4-step pathogenesis progression, common causes, early/late warning symptoms, screening criteria, and precision biomarkers.
 3. **Prevention & Simulator** — Evidence-based primary prevention pillars, routine screening schedule matrix, and an interactive counterfactual **"What-If" Prevention Simulator** that quantifies risk reductions from protective lifestyle changes.
 4. **Treatment Suggestions** — Stage-stratified treatment pathway explorer (`Localized`, `Locally Advanced`, `Metastatic / Systemic`) per cancer type alongside explanations of core oncology modalities.
+5. **AI Oncology Chat Assistant** — Context-aware interactive chat drawer (`Ask AI` / `AI Assistant`) supporting Google **Gemini (`gemini-2.5-flash`)** when `GEMINI_API_KEY` is configured, with a built-in knowledge-grounded Clinical Assistant fallback when no API key is present.
 
 ---
 
 ## 2. Architecture & Data Flow
 
-The backend uses Python's `ThreadingHTTPServer` (`server.py`) to serve static assets and handle JSON/PDF REST endpoints. The frontend (`static/app.js`) communicates with the backend asynchronously and retains an embedded fallback dataset (`static/data.js`) and client-side fallback estimators so the interface remains responsive even offline.
+The application supports two interchangeable runtime modes sharing identical Python business logic:
+- **Local / Self-Hosted Mode:** `server.py` (`ThreadingHTTPServer`) serves static assets from `static/` and routes `/api/*` endpoints directly.
+- **Vercel Serverless Mode:** `vercel.json` serves `static/` at `/` (`outputDirectory: "static"`) and deploys each Python handler in `api/*.py` as an independent serverless function.
 
 ```mermaid
 flowchart LR
-    U["Browser UI (index.html + app.js)"] -->|"GET / & static assets"| S["HTTP Server (server.py)"]
-    U -->|"GET /api/knowledge"| S
-    U -->|"POST /api/predict"| S
-    U -->|"POST /api/simulate"| S
-    U -->|"POST /api/export-pdf"| S
+    U["Browser / Mobile UI (static/index.html + app.js)"] -->|"Local: server.py"| L["Local Python Server"]
+    U -->|"Cloud: Vercel"| V["Vercel Static + api/*.py"]
 
-    S --> KB["knowledge_base.py"]
-    S --> ME["model_engine.py"]
-    S --> PDF["report_pdf.py"]
-    PDF --> KB
-    ME --> KB
+    L --> ME["model_engine.py"]
+    L --> KB["knowledge_base.py"]
+    L --> PDF["report_pdf.py"]
+    L --> AI["ai_assistant.py"]
+
+    V --> ME
+    V --> KB
+    V --> PDF
+    V --> AI
+
+    AI -->|"When GEMINI_API_KEY set"| G["Gemini API (gemini-2.5-flash)"]
+    AI -->|"No key / offline fallback"| KB
 ```
 
 ---
@@ -54,16 +64,26 @@ flowchart LR
 
 | File | Purpose | Key Symbols / Components |
 | :--- | :--- | :--- |
-| `server.py` | Cross-platform HTTP server & REST API | `OncoHandler`, `apply_counterfactual_changes`, `run_server` |
-| `model_engine.py` | 3-layer cancer risk prediction & triage engine | `predict_cancer_risk`, `_compute_bmi`, `_tier_for_score`, `_sigmoid` |
+| `server.py` | Cross-platform local HTTP server & REST API | `OncoHandler`, `run_server` (`--host`, `--port`) |
+| `model_engine.py` | 3-layer cancer risk prediction, triage & counterfactual engine | `predict_cancer_risk`, `apply_counterfactual_changes`, `simulate_prevention` |
 | `knowledge_base.py` | Structured oncology dataset | `CANCER_TYPES`, `PREVENTION_PLAYBOOK`, `TREATMENT_MODALITIES` |
-| `report_pdf.py` | Zero-dependency A4 PDF 1.4 report builder | `build_detailed_pdf_report`, `_PDFCanvas` |
-| `static/index.html` | 4-view responsive SPA layout | `#view-predictor`, `#view-cancers`, `#view-prevention`, `#view-treatments` |
-| `static/styles.css` | Design system, dark/light theme, mobile & print CSS | `@media (max-width: 768px)`, `@media print` (active module only) |
+| `report_pdf.py` | Zero-dependency A4 PDF 1.4 report builder with SV logo badge | `build_detailed_pdf_report`, `_PDFCanvas` |
+| `ai_assistant.py` | Context-aware Gemini & knowledge-grounded oncology chat engine | `generate_chat_response`, `_call_gemini`, `_knowledge_fallback_reply` |
+| `vercel.json` | Vercel deployment config (`outputDirectory: "static"` + `includeFiles`) | Routes static root and bundles root Python modules into `api/*.py` |
+| `api/_shared.py` | Shared Vercel Python handler base class | `VercelBaseHandler` |
+| `api/health.py` | Vercel `GET /api/health` handler | `handler.do_GET` |
+| `api/knowledge.py` | Vercel `GET /api/knowledge` handler | `handler.do_GET` |
+| `api/predict.py` | Vercel `POST /api/predict` handler | `handler.do_POST` |
+| `api/simulate.py` | Vercel `POST /api/simulate` handler | `handler.do_POST` |
+| `api/export-pdf.py` | Vercel `POST /api/export-pdf` handler | `handler.do_POST` |
+| `api/chat.py` | Vercel `POST /api/chat` handler | `handler.do_POST` |
+| `static/favicon.svg` | Custom SV OncoPredict AI clinical shield-pulse logo & tab favicon | Vector SVG logo (`64x64`) |
+| `static/index.html` | 4-view SPA, mobile bottom dock, AI chat drawer & SVG logo/favicon | `#view-predictor`, `#view-cancers`, `#view-prevention`, `#view-treatments`, `#aiChatDrawer` |
+| `static/styles.css` | Design system, dark/light theme, radar/XAI bars, mobile & print CSS | `.mobile-bottom-nav`, `.chat-drawer`, `@media print` |
 | `static/data.js` | Client-side synced oncology data & quick presets | `window.ONCO_DATA` (`low`, `smoker_radon`, `brca`, `triage`) |
-| `static/app.js` | UI state, API integration, SVG gauge, fallback PDF | `runPrediction`, `runSimulation`, `exportReport`, `printModule` |
-| `tests/test_model.py` | Automated unit & live HTTP integration tests | `TestKnowledgeBase`, `TestModelEngine`, `TestHttpServer` |
-| `run.bat` / `run.sh` | Windows & macOS/Linux launch scripts | Invokes `server.py` with optional CLI flags |
+| `static/app.js` | UI controller, SVG radar/gauge, API calls, chat drawer, fallback PDF | `runPrediction`, `renderRadarChart`, `initChatAssistant`, `exportReport`, `printModule` |
+| `tests/test_model.py` | Automated unit, PDF, local HTTP & Vercel handler tests | `TestKnowledgeBase`, `TestModelEngine`, `TestHttpServer`, `TestVercelHandlers` |
+| `run.bat` / `run.sh` | Windows and macOS/Linux launch scripts | Invokes `server.py` with optional CLI flags |
 
 ---
 
@@ -104,189 +124,129 @@ flowchart LR
   - `24.0 – 44.9`: **Moderate**
   - `45.0 – 67.9`: **Elevated**
   - `68.0 – 100.0`: **High Priority**
-- **Explainable AI (XAI):** Returns `feature_attributions` sorted by absolute point impact, distinguishing positive risk drivers (`+pts`) from protective offsets (`-pts`).
+- **Explainable AI (XAI):** Returns `feature_attributions` sorted by absolute point impact, rendered in the UI with proportional divergence waterfall bars (`.xai-bar-fill.pos` / `.neg`).
 
 ---
 
-## 5. Oncology Knowledge Base
+## 5. AI Oncology Chat Assistant
+
+`ai_assistant.py` powers the `POST /api/chat` endpoint and the responsive `#aiChatDrawer` interface:
+
+- **Context-Aware Prompting:** Before answering, `_build_context_summary` computes the user's live risk profile (`overall_risk_index`, `risk_tier`, `relative_risk_multiplier`, `triage_level`, top 3 cancer pathways, top XAI drivers, synergy alerts, and active triage flags).
+- **Gemini API Integration (`_call_gemini`):**
+  - Reads `GEMINI_API_KEY` from server environment variables (`GEMINI_MODEL` defaults to `gemini-2.5-flash`).
+  - Calls `https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent` via standard-library `urllib.request` with header `x-goog-api-key` (never exposing the API key to the browser).
+- **Clinical Knowledge Fallback (`_knowledge_fallback_reply`):**
+  - Automatically activates if `GEMINI_API_KEY` is unset or if the upstream API cannot be reached.
+  - Matches questions about the user's score/drivers/screenings, any of the 12 cancer types, prevention actions, or treatment modalities directly from `knowledge_base.py` and `model_engine.py`.
+- **Safe Client Rendering:** `formatChatMarkdown` in `static/app.js` HTML-escapes all response text first before rendering bold, italic, and bullet lists.
+
+---
+
+## 6. Oncology Knowledge Base
 
 `knowledge_base.py` structures curated clinical education content across three datasets:
 
-- **`CANCER_TYPES` (12 cancer profiles):**
-  1. Lung Cancer (NSCLC & SCLC)
-  2. Breast Cancer
-  3. Colorectal Cancer
-  4. Prostate Cancer
-  5. Skin Cancer (Melanoma & Non-Melanoma)
-  6. Cervical Cancer
-  7. Liver Cancer (Hepatocellular Carcinoma)
-  8. Stomach (Gastric) Cancer
-  9. Pancreatic Cancer (PDAC)
-  10. Leukemia (AML, CML, ALL, CLL)
-  11. Lymphoma (Hodgkin & Non-Hodgkin)
-  12. Oral & Oropharyngeal Cancer
-
-  Each record includes `id`, `name`, `category`, `system`, `summary`, a 4-step `how_it_comes` pathogenesis progression, `common_causes`, `symptoms`, `screening`, `biomarkers`, and `treatments` across `localized`, `locally_advanced`, and `metastatic` stages.
-
-- **`PREVENTION_PLAYBOOK`:**
-  - `primary`: 5 evidence-based pillars (Tobacco cessation, Metabolic health & physical activity, High-fiber diet & alcohol limits, Cancer-preventing vaccines & *H. pylori* eradication, UV photoprotection & radon/PPE control).
-  - `screening_schedule`: 7 routine screening rows (Cervical, Breast, Colorectal, Lung, Prostate, Liver, Skin/Melanoma).
-
+- **`CANCER_TYPES` (12 cancer profiles):** Lung (NSCLC & SCLC), Breast, Colorectal, Prostate, Skin (Melanoma & Non-Melanoma), Cervical, Liver (HCC), Stomach (Gastric), Pancreatic (PDAC), Leukemia (AML/CML/ALL/CLL), Lymphoma (Hodgkin & Non-Hodgkin), and Oral & Oropharyngeal. Each includes `id`, `name`, `category`, `system`, `summary`, a 4-step `how_it_comes` pathogenesis progression, `common_causes`, `symptoms`, `screening`, `biomarkers`, and `treatments` across `localized`, `locally_advanced`, and `metastatic` stages.
+- **`PREVENTION_PLAYBOOK`:** 5 primary prevention pillars (Tobacco cessation, Metabolic health & exercise, High-fiber diet & alcohol limits, Vaccines & *H. pylori* eradication, UV & radon/PPE control) and a 7-row routine `screening_schedule`.
 - **`TREATMENT_MODALITIES`:** 6 core modalities (`surgery`, `radiation`, `chemotherapy`, `immunotherapy`, `targeted`, `endocrine`).
 
 ---
 
-## 6. REST API Specification
+## 7. REST API Specification
 
-Base URL (default): `http://127.0.0.1:8000`
+All endpoints work identically on local `server.py` (`http://127.0.0.1:8000`) and Vercel (`https://<your-app>.vercel.app`):
 
 ### `GET /api/health`
-Returns server health status.
-```json
-{
-  "status": "ok",
-  "service": "SV OncoPredict AI"
-}
-```
+Returns service status (`{"status": "ok", "service": "SV OncoPredict AI"}`).
 
 ### `GET /api/knowledge`
-Returns the full `cancer_types`, `prevention`, and `treatment_modalities` datasets.
+Returns `cancer_types`, `prevention`, and `treatment_modalities`.
 
 ### `POST /api/predict`
-Runs the multi-layer risk assessment on a patient profile JSON body.
-
-**Example Request:**
-```json
-{
-  "age": 54,
-  "sex": "male",
-  "height_cm": 176,
-  "weight_kg": 86,
-  "smoking_status": "current",
-  "pack_years": 25,
-  "alcohol_units_week": 10,
-  "exercise_minutes_week": 60,
-  "occupational_hazards": ["radon"],
-  "family_history": ["lung"],
-  "symptoms": []
-}
-```
-
-**Response Fields:**
-- `overall_risk_index` (`float`), `risk_tier` (`string`), `relative_risk_multiplier` (`float`)
-- `triage_level` (`string`), `triage_summary` (`string`), `triage_flags` (`string[]`)
-- `bmi` (`float`)
-- `cancer_breakdown` (`object[]` sorted descending by `score`)
-- `feature_attributions` (`object[]` sorted descending by `abs(points)`)
-- `interaction_alerts` (`object[]`)
-- `prevention_recommendations` (`object[]`)
-- `screening_checklist` (`object[]`)
+Runs the 3-layer risk assessment on a patient profile JSON payload and returns `overall_risk_index`, `risk_tier`, `relative_risk_multiplier`, `triage_level`, `triage_summary`, `triage_flags`, `bmi`, `cancer_breakdown`, `feature_attributions`, `interaction_alerts`, `prevention_recommendations`, and `screening_checklist`.
 
 ### `POST /api/simulate`
 Runs counterfactual "What-If" prevention simulation comparing baseline profile vs. toggled interventions (`quit_smoking`, `zero_alcohol`, `healthy_bmi`, `regular_exercise`, `high_fiber_diet`, `vaccinations`, `uv_protection`).
 
+### `POST /api/export-pdf`
+Generates and returns a downloadable multi-page A4 PDF (`Content-Type: application/pdf`, `Content-Disposition: attachment; filename="SV-OncoPredict-Detailed-Report-YYYY-MM-DD.pdf"`).
+
+### `POST /api/chat`
+Answers user questions using Gemini AI (`gemini-2.5-flash`) or the grounded Clinical Knowledge fallback.
+
 **Request Body:**
 ```json
 {
-  "profile": { "age": 55, "sex": "male", "smoking_status": "current", "pack_years": 25 },
-  "modifications": { "quit_smoking": true, "regular_exercise": true }
+  "message": "Explain my current risk score",
+  "history": [],
+  "profile": { "age": 54, "sex": "male", "smoking_status": "current", "pack_years": 25 }
 }
 ```
 
 **Response Body:**
 ```json
 {
-  "baseline_score": 49.3,
-  "baseline_tier": "Elevated",
-  "simulated_score": 30.8,
-  "simulated_tier": "Moderate",
-  "score_reduction": 18.5,
-  "simulated_result": { "..." : "..." }
+  "reply": "...",
+  "mode": "gemini | knowledge_fallback",
+  "model": "gemini-2.5-flash | Clinical Knowledge Assistant",
+  "suggestions": ["..."]
 }
 ```
 
-### `POST /api/export-pdf`
-Generates and returns a downloadable multi-page A4 PDF (`Content-Type: application/pdf`, `Content-Disposition: attachment; filename="SV-OncoPredict-Detailed-Report-YYYY-MM-DD.pdf"`).
-
 ---
 
-## 7. PDF Report Generator & Per-Module Printing
+## 8. PDF Report Generator & Per-Module Printing
 
 ### Multi-Page PDF Export (`report_pdf.py`)
-`build_detailed_pdf_report(profile, prediction)` constructs a valid PDF 1.4 binary stream using standard Type1 Helvetica/Helvetica-Bold fonts with automatic page breaks and Latin-1 character normalization. Each report includes:
-1. Executive Risk Assessment & Triage Summary
-2. Patient Clinical & Exposure Profile
-3. Non-Linear Carcinogen Synergy Alerts (when present)
-4. Cancer-Type Specific Risk Breakdown
-5. Explainable AI (XAI) Factor Attributions
-6. Personalized Screening & Prevention Plan
-7. Pathogenesis ("How It Commonly Develops"), Common Causes, Key Biomarkers, and Stage-Stratified Treatment Suggestions for the top 3 focus cancers
+`build_detailed_pdf_report(profile, prediction)` constructs a valid PDF 1.4 binary stream using standard Type1 Helvetica/Helvetica-Bold fonts with an **SV** emblem header badge, automatic page breaks, and Latin-1 character normalization. Sections include Executive Risk Summary, Patient Profile, Synergy Alerts, Cancer-Specific Breakdown, XAI Attributions, Personalized Screening & Prevention Plan, and Pathogenesis + Stage-Stratified Treatment Suggestions for the top 3 focus cancers.
 
-If the frontend cannot reach `/api/export-pdf`, `buildClientFallbackPdf` in `static/app.js` generates a valid single-page PDF locally in the browser.
+If offline without backend connectivity, `buildClientFallbackPdf` in `static/app.js` generates a valid single-page PDF locally in the browser.
 
 ### Per-Module Printing (`@media print` in `static/styles.css`)
 Print output is strictly scoped to the **currently active module** (`.view-section:not(.active) { display: none !important; }`):
-- **AI Risk Predictor (`Print Risk Module`):** Hides the intake form and navigation chrome, printing the complete clinical risk results, synergy alerts, cancer breakdown, XAI drivers, and screening/prevention plan.
-- **Cancer Types (`Print Selected Cancer Guide`):** Hides the search bar and left-hand cancer list, printing only the currently selected cancer's detailed pathogenesis, causes, symptoms, screening, and biomarkers.
-- **Prevention (`Print Prevention Plan`):** Prints the What-If comparison, 5 primary prevention pillars, and routine screening schedule matrix.
-- **Treatments (`Print Treatment Guide`):** Prints the selected cancer's stage-stratified treatment pathway and core oncology modalities.
+- **AI Risk Predictor (`Print Risk Module`):** Prints the complete clinical risk results, synergy alerts, cancer breakdown, XAI drivers, and screening/prevention plan.
+- **Cancer Types (`Print Selected Cancer Guide`):** Prints only the selected cancer's detailed pathogenesis, causes, symptoms, screening, and biomarkers.
+- **Prevention (`Print Prevention Plan`):** Prints the What-If comparison, 5 primary prevention pillars, and routine screening matrix.
+- **Treatments (`Print Treatment Guide`):** Prints the selected cancer's stage-stratified treatment pathway and core modalities.
 
 ---
 
-## 8. Frontend User Guide
+## 9. Frontend UI, Mobile Ergonomics & Brand Logo
 
-1. **AI Risk Predictor:**
-   - Use **Quick Clinical Profiles** (`Healthy Baseline`, `Smoker + Radon Synergy`, `Hereditary BRCA Profile`, `Active Red-Flag Triage`) or step through the 5 intake tabs (`1. Biometrics`, `2. Lifestyle & Env`, `3. Infections & Vax`, `4. Family & Genes`, `5. Symptoms & Labs`).
-   - Click **Run Ensemble Prediction** to refresh the SVG Risk Gauge, verify the `Ensemble Updated ✓` confirmation badge, and inspect `How it comes` or `Treatments` directly from any cancer row.
-2. **Cancer Types & How They Come:**
-   - Search by cancer name, cause (`HPV`, `BRCA`, `radon`, `H. pylori`, `asbestos`), symptom, or biomarker, and filter by category (`Carcinoma`, `Hematologic`, `Melanoma / Carcinoma`).
-3. **Prevention & Simulator:**
-   - Toggle protective changes in the **What-If Simulator** to see real-time baseline vs. simulated risk scores calculated against your current intake profile.
-4. **Treatment Suggestions:**
-   - Select any of the 12 cancer types and toggle between `Localized`, `Locally Advanced`, and `Metastatic / Systemic` stages.
-5. **Theme & Accessibility:**
-   - Toggle **Light / Dark Mode** in the top navigation bar (persisted in `localStorage`).
+- **Custom Brand Logo & Browser Tab Favicon:**
+  - [static/favicon.svg](static/favicon.svg) provides the vector SV OncoPredict AI clinical shield-and-pulse logo, linked via `<link rel="icon" type="image/svg+xml" href="/favicon.svg" />` and `<link rel="apple-touch-icon" href="/favicon.svg" />` in `static/index.html` and mirrored inside `.brand-icon` in the navbar and the PDF title banner.
+- **Data Visualizations:**
+  - **Animated Risk Gauge (`#gaugeArc`, `#gaugeKnob`):** Semicircular risk indicator with `0 / 50 / 100` scale labels and dynamic tier-colored marker.
+  - **7-Axis Radial Risk Radar (`renderRadarChart`):** Responsive inline SVG radar (`viewBox="0 0 380 264"`) with `Hide Radar` / `Show Radar` toggle.
+  - **Step Progress Bar & Toast Feedback:** Live `Step 1 of 5` completion tracker and non-intrusive toast notifications (`#toastNotice`).
+- **Mobile-First Layout (`<= 768px` / `<= 640px`):**
+  - Fixed bottom app dock (`.mobile-bottom-nav`: `Predict`, `Cancers`, `Prevent`, `Treat`) with `env(safe-area-inset-bottom)` padding.
+  - `minmax(0, 1fr)` grid tracks and `min-width: 0` children prevent horizontal overflow across small viewports.
+  - Horizontal snap-scroll `.cancer-list` strip above the detail view on `<= 960px`, stacked card rows (`data-label`) for the Screening Matrix on `<= 640px`, `16px` mobile inputs to prevent iOS Safari auto-zoom, and responsive AI chat bottom sheet above the dock.
 
 ---
 
-## 9. Cross-Platform Setup, Deployment & Testing
+## 10. Local Setup, Vercel Deployment & Testing
 
-### Prerequisites
-- **Python 3.9+** (tested on Python 3.11.5; uses standard library only—no `pip install` required).
-- Any modern browser on **Windows, macOS, Linux, iOS, or Android**.
-
-### Launching the Application
-- **Windows:**
+### Running Locally (Windows, macOS, Linux)
+- **Prerequisites:** Python 3.9+ (standard library only; no `pip install` needed).
+- **Windows:** `run.bat` or `python server.py`
+- **macOS / Linux:** `chmod +x run.sh && ./run.sh` or `python3 server.py`
+- **Optional Gemini API Key (Local):**
   ```powershell
-  run.bat
-  ```
-  or:
-  ```powershell
+  $env:GEMINI_API_KEY = "your-gemini-api-key"
   python server.py
   ```
-- **macOS / Linux:**
-  ```bash
-  chmod +x run.sh
-  ./run.sh
-  ```
-  or:
-  ```bash
-  python3 server.py
-  ```
-- **Custom Host / Port (e.g., expose on local network):**
-  ```bash
-  python server.py --host 0.0.0.0 --port 8080
-  ```
-  Environment variables `HOST` and `PORT` are also supported.
+- **Custom Host / Port:** `python server.py --host 0.0.0.0 --port 8080`
+
+### Deploying on Vercel
+1. Connect the GitHub repository (`SV-OncoPredict-AI`) to Vercel with **Root Directory** left as `.` (empty).
+2. `vercel.json` automatically serves `static/` at `/` and deploys `api/*.py` Python serverless functions.
+3. *(Optional)* Add `GEMINI_API_KEY` under **Project Settings → Environment Variables** in Vercel and redeploy to enable `gemini-2.5-flash` responses in `/api/chat`.
 
 ### Running the Automated Test Suite
 ```bash
 python -m unittest discover -s tests -v
 ```
-The test suite in `tests/test_model.py` validates:
-- Knowledge base completeness across all 12 cancers, prevention pillars, screening rows, and treatment modalities.
-- Monotonicity between low-risk and high-risk profiles and multi-factor carcinogen synergy detection.
-- Sex-specific filtering for prostate and cervical pathways.
-- Red-flag symptom and biomarker triage elevation.
-- Counterfactual simulation risk reduction.
-- Multi-page PDF binary output (`%PDF-1.4` ... `%%EOF`) and live HTTP endpoints (`GET /`, `/api/health`, `/api/knowledge`, `POST /api/predict`, `POST /api/simulate`, `POST /api/export-pdf`).
+`tests/test_model.py` runs **9 test suites** verifying knowledge base completeness, risk monotonicity, sex-specific filtering, symptom/biomarker triage, counterfactual simulation, multi-page PDF generation, local `server.py` endpoints, and all six Vercel `api/*.py` serverless handlers (`/api/health`, `/api/knowledge`, `/api/predict`, `/api/simulate`, `/api/export-pdf`, `/api/chat`).

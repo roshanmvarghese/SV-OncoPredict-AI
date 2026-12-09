@@ -257,10 +257,12 @@ def build_detailed_pdf_report(profile: Dict[str, Any], prediction: Dict[str, Any
     pdf = _PDFCanvas()
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
 
-    # Top Title Banner
+    # Top Title Banner with SV Logo Emblem
     pdf.draw_rect(pdf.MARGIN_L, pdf.y, pdf.content_width, 54.0, fill_rgb=(0.06, 0.16, 0.30))
-    pdf.draw_text(pdf.MARGIN_L + 14.0, pdf.y - 22.0, "SV OncoPredict AI -- Detailed Clinical Risk & Oncology Report", font="F2", size=14.0, rgb=(1.0, 1.0, 1.0))
-    pdf.draw_text(pdf.MARGIN_L + 14.0, pdf.y - 40.0, f"Generated: {now_str}   |   Clinical Risk, Prevention & Treatment Summary", font="F1", size=9.0, rgb=(0.80, 0.89, 0.98))
+    pdf.draw_rect(pdf.MARGIN_L + 12.0, pdf.y - 10.0, 34.0, 34.0, fill_rgb=(0.05, 0.65, 0.91), stroke_rgb=(0.65, 0.88, 0.99))
+    pdf.draw_text(pdf.MARGIN_L + 19.0, pdf.y - 31.5, "SV", font="F2", size=14.0, rgb=(1.0, 1.0, 1.0))
+    pdf.draw_text(pdf.MARGIN_L + 58.0, pdf.y - 22.0, "SV OncoPredict AI -- Detailed Clinical Risk & Oncology Report", font="F2", size=13.5, rgb=(1.0, 1.0, 1.0))
+    pdf.draw_text(pdf.MARGIN_L + 58.0, pdf.y - 40.0, f"Generated: {now_str}   |   Clinical Risk, Prevention & Treatment Summary", font="F1", size=9.0, rgb=(0.80, 0.89, 0.98))
     pdf.y -= 64.0
 
     pdf.add_wrapped_paragraph(
