@@ -408,6 +408,11 @@
 
     $("#overallScoreVal").textContent = score.toFixed(1);
 
+    const ctxPill = $("#chatContextPill");
+    if (ctxPill) {
+      ctxPill.textContent = `Profile: ${score.toFixed(1)}/100 · ${res.risk_tier}`;
+    }
+
     const badge = $("#overallTierBadge");
     badge.className = `tier-badge ${tierClass(res.risk_tier)}`;
     badge.textContent = res.risk_tier;
@@ -990,6 +995,8 @@
       btn.addEventListener("click", () => printModule(btn.dataset.printModule))
     );
 
+    initChatAssistant();
+
     updateLiveChips();
     await syncKnowledgeFromBackend();
     renderCancerExplorerList();
@@ -998,6 +1005,160 @@
     renderTreatmentSelectors();
     renderTreatmentPathway();
     await runPrediction(false);
+  }
+
+  /* ---------- AI Oncology Chat Assistant ---------- */
+  function formatChatMarkdown(raw) {
+    const escaped = escapeHtml(raw || "");
+    const lines = escaped.split(/\r?\n/);
+    let html = "";
+    let inList = false;
+    for (const line of lines) {
+      const trimmed = line.trim();
+      const formatted = trimmed
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/_(.+?)_/g, "<em>$1</em>");
+      if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+        if (!inList) {
+          html += "<ul>";
+          inList = true;
+        }
+        html += `<li>${formatted.slice(2)}</li>`;
+      } else {
+        if (inList) {
+          html += "</ul>";
+          inList = false;
+        }
+        if (trimmed) {
+          html += `<p style="margin:0 0 0.45rem;">${formatted}</p>`;
+        }
+      }
+    }
+    if (inList) html += "</ul>";
+    return html || escaped;
+  }
+
+  function initChatAssistant() {
+    const drawer = $("#aiChatDrawer");
+    const fab = $("#chatToggleBtn");
+    const topBtn = $("#topChatBtn");
+    const closeBtn = $("#chatCloseBtn");
+    const clearBtn = $("#chatClearBtn");
+    const form = $("#chatForm");
+    const input = $("#chatInput");
+    const msgBox = $("#chatMessages");
+    const sugBox = $("#chatSuggestions");
+    const sendBtn = $("#chatSendBtn");
+    const modeBadge = $("#chatModeBadge");
+    if (!drawer || !form) return;
+
+    STATE.chatHistory = [
+      {
+        role: "assistant",
+        text: "Hello! I'm your **SV OncoPredict AI Assistant**. Ask me about your current risk score, how specific cancers develop, screenings, prevention, or treatment pathways.",
+      },
+    ];
+    let currentSuggestions = [
+      "Explain my current risk score",
+      "How does lung cancer develop?",
+      "How can I lower my risk?",
+      "Explain cancer treatment options",
+    ];
+
+    function renderMessages() {
+      msgBox.innerHTML = STATE.chatHistory
+        .map((m) => {
+          const content = m.role === "assistant" ? formatChatMarkdown(m.text) : escapeHtml(m.text);
+          return `<div class="chat-bubble ${m.role === "user" ? "user" : "assistant"}">${content}</div>`;
+        })
+        .join("");
+      msgBox.scrollTop = msgBox.scrollHeight;
+    }
+
+    function renderSuggestions() {
+      sugBox.innerHTML = currentSuggestions
+        .map((s) => `<button type="button" class="chat-chip">${escapeHtml(s)}</button>`)
+        .join("");
+      sugBox.querySelectorAll(".chat-chip").forEach((chip) => {
+        chip.addEventListener("click", () => sendMessage(chip.textContent));
+      });
+    }
+
+    function setOpen(open) {
+      drawer.hidden = !open;
+      if (fab) fab.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        renderMessages();
+        renderSuggestions();
+        setTimeout(() => input.focus(), 60);
+      }
+    }
+
+    async function sendMessage(text) {
+      const clean = String(text || "").trim();
+      if (!clean) return;
+      STATE.chatHistory.push({ role: "user", text: clean });
+      input.value = "";
+      renderMessages();
+
+      sendBtn.disabled = true;
+      sendBtn.textContent = "...";
+      const profile = readFormProfile();
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: clean,
+            history: STATE.chatHistory.slice(0, -1).slice(-8),
+            profile,
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        STATE.chatHistory.push({ role: "assistant", text: data.reply || "No reply returned." });
+        if (modeBadge) {
+          modeBadge.textContent = data.mode === "gemini" ? `Gemini AI (${data.model})` : "Clinical Knowledge AI";
+        }
+        if (Array.isArray(data.suggestions) && data.suggestions.length) {
+          currentSuggestions = data.suggestions;
+        }
+      } catch {
+        const pred = STATE.lastPrediction || clientFallbackPredict(profile);
+        STATE.chatHistory.push({
+          role: "assistant",
+          text: `Your current Risk Index is **${pred.overall_risk_index}/100 (${pred.risk_tier})**. Explore the **Cancer Types**, **Prevention**, and **Treatment Suggestions** tabs for full clinical details.`,
+        });
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Send";
+        renderMessages();
+        renderSuggestions();
+      }
+    }
+
+    if (fab) fab.addEventListener("click", () => setOpen(drawer.hidden));
+    if (topBtn) topBtn.addEventListener("click", () => setOpen(true));
+    if (closeBtn) closeBtn.addEventListener("click", () => setOpen(false));
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        STATE.chatHistory = [
+          {
+            role: "assistant",
+            text: "Conversation cleared. Ask me anything about your risk assessment, cancer causes, prevention, or treatments.",
+          },
+        ];
+        renderMessages();
+      });
+    }
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendMessage(input.value);
+    });
+
+    renderMessages();
+    renderSuggestions();
   }
 
   document.addEventListener("DOMContentLoaded", init);

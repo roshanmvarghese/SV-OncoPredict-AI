@@ -195,6 +195,21 @@ class TestHttpServer(unittest.TestCase):
             self.assertIn(b"Executive Risk Assessment", pdf_bytes)
             self.assertIn(b"Pathogenesis & Treatment Suggestions", pdf_bytes)
 
+        chat_req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/chat",
+            data=json.dumps({
+                "message": "How can I lower my risk?",
+                "profile": {"age": 50, "sex": "female", "smoking_status": "current", "pack_years": 15},
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(chat_req) as resp:
+            self.assertEqual(resp.status, 200)
+            chat_data = json.loads(resp.read().decode("utf-8"))
+            self.assertIn("reply", chat_data)
+            self.assertIn("suggestions", chat_data)
+
     def test_pdf_generator_multi_page(self):
         profile = {
             "age": 60,
@@ -256,6 +271,25 @@ class TestVercelHandlers(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(hdrs.get("Content-Type"), "application/pdf")
         self.assertTrue(raw.startswith(b"%PDF-1.4"))
+
+        st, _, raw = self._call_handler(
+            "api/chat.py",
+            "POST",
+            {"message": "Explain my current risk score", "profile": {"age": 58, "sex": "male", "smoking_status": "current", "pack_years": 25}},
+        )
+        self.assertEqual(st, 200)
+        chat_res = json.loads(raw.decode("utf-8"))
+        self.assertIn("reply", chat_res)
+        self.assertIn("Risk Assessment", chat_res["reply"])
+
+        st, _, raw = self._call_handler(
+            "api/chat.py",
+            "POST",
+            {"message": "How does lung cancer develop?", "profile": {"age": 40, "sex": "female"}},
+        )
+        self.assertEqual(st, 200)
+        lung_res = json.loads(raw.decode("utf-8"))
+        self.assertIn("Lung Cancer", lung_res["reply"])
 
 
 if __name__ == "__main__":

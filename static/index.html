@@ -36,6 +36,7 @@
           <span class="status-dot"></span>
           <span id="engineStatusText">Assessment Ready</span>
         </span>
+        <button class="btn btn-primary btn-sm" id="topChatBtn" title="Open AI Oncology Assistant">Ask AI</button>
         <button class="btn btn-primary btn-sm" id="exportReportBtn" title="Download detailed multi-page PDF clinical report">Export PDF Report</button>
         <button class="btn btn-sm" id="printReportBtn" title="Print only the currently open module">Print Module</button>
         <button class="btn btn-sm" id="themeToggleBtn" aria-label="Toggle dark mode">Dark Mode</button>
@@ -553,6 +554,36 @@
       <span>Treat</span>
     </button>
   </nav>
+
+  <button type="button" class="chat-fab no-print" id="chatToggleBtn" aria-label="Open AI Oncology Assistant" aria-expanded="false">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    <span>AI Assistant</span>
+  </button>
+
+  <aside class="chat-drawer no-print" id="aiChatDrawer" aria-label="AI Oncology Assistant" hidden>
+    <div class="chat-header">
+      <div>
+        <div class="chat-title">SV OncoPredict AI Chat</div>
+        <div class="chat-meta">
+          <span class="tag" id="chatModeBadge">Clinical Assistant</span>
+          <span class="chat-ctx-pill" id="chatContextPill">Profile synced</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:0.35rem;">
+        <button type="button" class="btn btn-sm" id="chatClearBtn" title="Clear chat">Clear</button>
+        <button type="button" class="btn btn-sm" id="chatCloseBtn" aria-label="Close AI Chat">✕</button>
+      </div>
+    </div>
+
+    <div class="chat-messages" id="chatMessages"></div>
+
+    <div class="chat-suggestions" id="chatSuggestions"></div>
+
+    <form class="chat-input-row" id="chatForm">
+      <input type="text" id="chatInput" placeholder="Ask about your score, cancer causes, prevention, or treatment..." autocomplete="off" />
+      <button type="submit" class="btn btn-primary btn-sm" id="chatSendBtn">Send</button>
+    </form>
+  </aside>
 
   <div class="toast-notice no-print" id="toastNotice" role="status" aria-live="polite"></div>
 

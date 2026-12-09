@@ -5,7 +5,7 @@
   "outputDirectory": "static",
   "functions": {
     "api/*.py": {
-      "includeFiles": "{knowledge_base.py,model_engine.py,report_pdf.py,api/_shared.py}"
+      "includeFiles": "{ai_assistant.py,knowledge_base.py,model_engine.py,report_pdf.py,api/_shared.py}"
     }
   }
 }

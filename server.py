@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict
 from urllib.parse import urlparse
 
+from ai_assistant import generate_chat_response
 from knowledge_base import CANCER_TYPES, PREVENTION_PLAYBOOK, TREATMENT_MODALITIES
 from model_engine import apply_counterfactual_changes, predict_cancer_risk, simulate_prevention
 from report_pdf import build_detailed_pdf_report
@@ -121,6 +122,12 @@ class OncoHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(pdf_bytes)
+            return
+
+        if route == "/api/chat":
+            result = generate_chat_response(payload)
+            status = HTTPStatus.BAD_REQUEST if "error" in result else HTTPStatus.OK
+            self._send_json(status, result)
             return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
