@@ -50,16 +50,32 @@
     return "var(--success)";
   }
 
-  /* ---------- Navigation & Theme ---------- */
+  /* ---------- Navigation, Toast & Theme ---------- */
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $("#toastNotice");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
   function switchView(viewName) {
     $$(".nav-pill").forEach((btn) => {
       const active = btn.dataset.view === viewName;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
+    $$(".mobile-nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === viewName);
+    });
     $$(".view-section").forEach((sec) => {
       sec.classList.toggle("active", sec.id === `view-${viewName}`);
     });
+    if (window.innerWidth <= 768) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
     if (viewName === "prevention") {
       runSimulation();
     }
@@ -176,11 +192,23 @@
     updateLiveChips();
   }
 
+  const PANE_TITLES = [
+    "Biometrics",
+    "Lifestyle & Env",
+    "Infections & Vax",
+    "Family & Genes",
+    "Symptoms & Labs",
+  ];
+
   function setFormPane(index) {
     STATE.activePaneIndex = Math.max(0, Math.min(PANES.length - 1, index));
     const targetId = PANES[STATE.activePaneIndex];
     $$(".form-tab").forEach((t, i) => t.classList.toggle("active", i === STATE.activePaneIndex));
     $$(".form-pane").forEach((p) => p.classList.toggle("active", p.id === targetId));
+    const lbl = $("#formStepLabel");
+    const fill = $("#formStepFill");
+    if (lbl) lbl.textContent = `Step ${STATE.activePaneIndex + 1} of ${PANES.length} · ${PANE_TITLES[STATE.activePaneIndex]}`;
+    if (fill) fill.style.width = `${((STATE.activePaneIndex + 1) / PANES.length) * 100}%`;
   }
 
   /* ---------- Client-Side Fallback Prediction (if backend unavailable) ---------- */
@@ -293,14 +321,91 @@
     }
   }
 
+  function renderRadarChart(breakdown) {
+    const wrap = $("#radarChartWrap");
+    if (!wrap) return;
+    const items = (breakdown || []).slice(0, 7);
+    if (items.length < 3) {
+      wrap.innerHTML = "";
+      return;
+    }
+    const cx = 190;
+    const cy = 132;
+    const maxR = 72;
+    const n = items.length;
+    const rings = [25, 50, 75, 100];
+
+    const ringPolys = rings
+      .map((pct) => {
+        const r = (maxR * pct) / 100;
+        const pts = items
+          .map((_, idx) => {
+            const a = -Math.PI / 2 + (2 * Math.PI * idx) / n;
+            return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+          })
+          .join(" ");
+        return `<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1" />`;
+      })
+      .join("");
+
+    const axesAndLabels = items
+      .map((item, idx) => {
+        const a = -Math.PI / 2 + (2 * Math.PI * idx) / n;
+        const x2 = cx + maxR * Math.cos(a);
+        const y2 = cy + maxR * Math.sin(a);
+        const lx = cx + (maxR + 12) * Math.cos(a);
+        const ly = cy + (maxR + 15) * Math.sin(a);
+        const anchor = Math.abs(Math.cos(a)) < 0.2 ? "middle" : Math.cos(a) > 0 ? "start" : "end";
+        const shortName = item.id.toUpperCase();
+        return `
+          <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--border)" stroke-width="1" />
+          <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="var(--text-muted)">${escapeHtml(shortName)} ${Math.round(item.score)}%</text>
+        `;
+      })
+      .join("");
+
+    const dataPoints = items
+      .map((item, idx) => {
+        const a = -Math.PI / 2 + (2 * Math.PI * idx) / n;
+        const r = (maxR * Math.min(100, Math.max(4, item.score))) / 100;
+        return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+      });
+
+    const dataPoly = dataPoints.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    const dots = dataPoints
+      .map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.8" fill="${scoreColor(items[i].score)}" stroke="var(--bg-elevated)" stroke-width="1.5" />`)
+      .join("");
+
+    wrap.innerHTML = `
+      <svg viewBox="0 0 380 264" width="380" height="264" role="img" aria-label="Multi-cancer risk radar chart">
+        ${ringPolys}
+        ${axesAndLabels}
+        <polygon points="${dataPoly}" fill="rgba(14, 165, 233, 0.22)" stroke="var(--primary)" stroke-width="2.2" />
+        ${dots}
+      </svg>
+    `;
+  }
+
   function renderPredictionResults(res) {
     STATE.lastPrediction = res;
     const score = res.overall_risk_index ?? 0;
+    const clamped = Math.min(100, Math.max(0, score));
     const arcTotal = 251.3;
-    const offset = arcTotal - (arcTotal * Math.min(100, Math.max(0, score))) / 100;
+    const offset = arcTotal - (arcTotal * clamped) / 100;
 
     $("#gaugeArc").style.transition = "stroke-dashoffset 0.55s ease";
     $("#gaugeArc").setAttribute("stroke-dashoffset", offset.toFixed(1));
+
+    const knob = $("#gaugeKnob");
+    if (knob) {
+      const theta = Math.PI * (1 - clamped / 100);
+      const kx = 110 + 80 * Math.cos(theta);
+      const ky = 112 - 80 * Math.sin(theta);
+      knob.setAttribute("cx", kx.toFixed(1));
+      knob.setAttribute("cy", ky.toFixed(1));
+      knob.setAttribute("stroke", scoreColor(clamped));
+    }
+
     $("#overallScoreVal").textContent = score.toFixed(1);
 
     const badge = $("#overallTierBadge");
@@ -335,7 +440,8 @@
       interCard.style.display = "none";
     }
 
-    // Cancer Breakdown
+    // Cancer Breakdown + Radar
+    renderRadarChart(res.cancer_breakdown || []);
     $("#cancerBreakdownList").innerHTML = (res.cancer_breakdown || [])
       .map(
         (c) => `
@@ -377,17 +483,20 @@
 
     // XAI Attributions
     const xai = res.feature_attributions || [];
+    const maxAbsXai = Math.max(10, ...xai.map((it) => Math.abs(it.points || 0)));
     $("#xaiList").innerHTML = xai.length
       ? xai
           .slice(0, 10)
           .map((item) => {
             const sign = item.points >= 0 ? "+" : "";
             const cls = item.points >= 0 ? "pos" : "neg";
+            const pct = Math.min(100, Math.max(8, (Math.abs(item.points) / maxAbsXai) * 100));
             return `
             <div class="xai-item">
               <div>
                 <strong>${escapeHtml(item.label)}</strong> <span class="tag">${escapeHtml(item.category)}</span>
                 <div style="font-size:0.77rem; color:var(--text-soft); margin-top:0.15rem;">${escapeHtml(item.detail)}</div>
+                <div class="xai-bar-track"><div class="xai-bar-fill ${cls}" style="width:${pct.toFixed(0)}%;"></div></div>
               </div>
               <div class="xai-pts ${cls}">${sign}${item.points.toFixed(1)} pts</div>
             </div>`;
@@ -593,10 +702,10 @@
       .map(
         (row) => `
       <tr>
-        <td><strong>${escapeHtml(row.cancer)}</strong></td>
-        <td>${escapeHtml(row.who)}</td>
-        <td>${escapeHtml(row.test)}</td>
-        <td style="color:var(--text-soft);">${escapeHtml(row.note)}</td>
+        <td data-label="Cancer Type"><strong>${escapeHtml(row.cancer)}</strong></td>
+        <td data-label="Eligible Population">${escapeHtml(row.who)}</td>
+        <td data-label="Recommended Test">${escapeHtml(row.test)}</td>
+        <td data-label="Clinical Notes" style="color:var(--text-soft);">${escapeHtml(row.note)}</td>
       </tr>`
       )
       .join("");
@@ -742,10 +851,12 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const pdfBlob = await res.blob();
       triggerBlobDownload(pdfBlob, filename);
+      showToast("Detailed PDF Report downloaded");
     } catch {
       const pred = STATE.lastPrediction || clientFallbackPredict(profile);
       const fallbackBlob = buildClientFallbackPdf(profile, pred);
       triggerBlobDownload(fallbackBlob, filename);
+      showToast("PDF Report downloaded (Local)");
     } finally {
       if (exportBtn) {
         exportBtn.disabled = false;
@@ -777,8 +888,21 @@
   async function init() {
     initTheme();
 
-    // Navigation pills
-    $$(".nav-pill").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+    // Navigation pills & Mobile bottom dock
+    $$(".nav-pill, .mobile-nav-item").forEach((btn) =>
+      btn.addEventListener("click", () => switchView(btn.dataset.view))
+    );
+
+    const toggleRadarBtn = $("#toggleRadarBtn");
+    if (toggleRadarBtn) {
+      toggleRadarBtn.addEventListener("click", () => {
+        const wrap = $("#radarChartWrap");
+        if (!wrap) return;
+        const collapsed = wrap.classList.toggle("collapsed");
+        toggleRadarBtn.textContent = collapsed ? "Show Radar" : "Hide Radar";
+        toggleRadarBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      });
+    }
 
     // Form step tabs
     $$(".form-tab").forEach((tab, idx) => tab.addEventListener("click", () => setFormPane(idx)));
@@ -792,6 +916,7 @@
         if (preset) {
           applyProfileToForm(preset);
           schedulePredict(true, true);
+          showToast(`Loaded profile: ${btn.textContent.trim()}`);
         }
       })
     );
